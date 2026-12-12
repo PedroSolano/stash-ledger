@@ -3,10 +3,19 @@
 ## Awakened PoE Trade
 
 The price check's item parser, trade filters, trade query building and the mod/base data files
-(`src/trade/apt/`, `src/renderer/public/trade-data/`) come from
+for Path of Exile 1 (`src/trade/apt/`, `src/renderer/public/trade-data/*.ndjson`) come from
 [Awakened PoE Trade](https://github.com/SnosMe/awakened-poe-trade), adapted to Exile's Companion
 (network through the app's backend, data loaded without build-time indexes). The upstream commit is
 recorded in `src/trade/apt/UPSTREAM`.
+
+## Exiled Exchange 2
+
+The same parts for Path of Exile 2 (`src/trade/ee2/`, `src/renderer/public/trade-data/poe2/*.ndjson`)
+come from [Exiled Exchange 2](https://github.com/Kvan7/Exiled-Exchange-2), a fork of Awakened PoE
+Trade under the same license and copyright notice (also in `src/trade/ee2/LICENSE`), with the same
+adaptations. The upstream commit is recorded in `src/trade/ee2/UPSTREAM`.
+
+## License of both
 
 ```
 MIT License

@@ -96,7 +96,7 @@ export function Poe2Home({ state, leagues, status, onLeague, onSettings, onError
           <p className="poe2-note">
             {checkKey && (
               <>
-                <kbd>{checkKey}</kbd> over an item in game shows its poe.ninja price; trade search comes in the next update.{' '}
+                <kbd>{checkKey}</kbd> over an item in game shows its poe.ninja price and searches the trade site.{' '}
               </>
             )}
             Stash value, drop siren and history are PoE 1 only: GGG's stash API doesn't cover PoE 2 yet.

@@ -83,11 +83,9 @@ export function checkPrice(
     : (priceItem(item, idx, opts) ?? (item.frameType === 1 ? priceMagic(item, idx, opts) : null))
   if (!match) {
     result.message =
-      item.frameType === 2 || item.frameType === 1
-        ? 'poe.ninja has no price for this item. Rares and magic items need a trade search (coming in a later update).'
-        : item.frameType === 3 && !item.identified
-          ? 'poe.ninja has no price for this unidentified unique.'
-          : 'poe.ninja has no price for this item.'
+      item.frameType === 3 && !item.identified
+        ? 'poe.ninja has no price for this unidentified unique.'
+        : 'poe.ninja has no price for this item.'
     return result
   }
   return {

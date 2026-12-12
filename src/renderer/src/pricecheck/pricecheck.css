@@ -231,6 +231,28 @@ body {
 .stat-tag.t-fractured {
   color: var(--poe-fractured);
 }
+.stat-tag.t-rune,
+.stat-tag.t-added-rune {
+  color: var(--poe-crafted);
+}
+/* Escolhas dentro de um filtro (elemento do DPS, prefixo ou sufixo vazio). */
+.stat-options {
+  display: flex;
+  gap: 3px;
+}
+.stat-option {
+  padding: 1px 6px;
+  font-family: var(--poe-font);
+  font-size: 12px;
+  color: var(--poe-text-dim);
+  background: #0e0b08;
+  border: 1px solid #3b2f20;
+  cursor: pointer;
+}
+.stat-option.on {
+  color: #ecdcae;
+  border-color: #9c7a43;
+}
 .unknown-mark {
   width: 15px;
   height: 15px;

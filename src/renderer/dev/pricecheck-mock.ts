@@ -102,14 +102,48 @@ const ITEMS: Record<string, PriceCheckPayload> = {
     text: lines('Item Class: Stackable Currency', 'Rarity: Currency', 'Chaos Orb', '--------', 'Stack Size: 7/20'),
     ninja: { ok: true, unit: 'ex', name: 'Chaos Orb', frameType: 5, quantity: 7, divineChaos: 63.67, unitChaos: 3.94, totalChaos: 27.58, category: 'Currency', confidence: 'high', pricesUpdatedAt: Date.now() - 600_000 }
   },
+  poe2rare: {
+    league: 'Conquerors of Wraeclast',
+    game: 'poe2',
+    text: lines(
+      'Item Class: Bows',
+      'Rarity: Rare',
+      'Oblivion Strike',
+      'Rider Bow',
+      '--------',
+      'Physical Damage: 40-75',
+      'Elemental Damage: 20-36 (fire), 5-167 (lightning)',
+      'Critical Hit Chance: 5.00%',
+      'Attacks per Second: 1.20',
+      '--------',
+      'Requirements:',
+      'Level: 51',
+      'Dex: 119',
+      '--------',
+      'Sockets: S S ',
+      '--------',
+      'Item Level: 80',
+      '--------',
+      '{ Prefix Modifier "Scorching" (Tier: 5) — Damage, Elemental, Fire, Attack }',
+      'Adds 20(20-24) to 36(32-37) Fire Damage',
+      '{ Prefix Modifier "Electrocuting" (Tier: 1) — Damage, Elemental, Lightning, Attack }',
+      'Adds 5(1-13) to 167(153-233) Lightning Damage',
+      '{ Suffix Modifier "of Light" (Tier: 2) }',
+      '+57(41-60) to Accuracy Rating',
+      '15% increased Light Radius',
+      '{ Suffix Modifier "of Nothing" (Tier: 1) }',
+      '12% increased Made Up Modifier'
+    ),
+    ninja: { ok: true, unit: 'ex', name: 'Oblivion Strike', base: 'Rider Bow', frameType: 2, quantity: 1, divineChaos: 63.67, message: 'poe.ninja has no price for this item.' }
+  },
   poe2unid: {
     league: 'Conquerors of Wraeclast',
     game: 'poe2',
-    text: lines('Item Class: Foci', 'Rarity: Unique', 'Crystal Focus', '--------', 'Item Level: 81', '--------', 'Unidentified'),
+    text: lines('Item Class: Amulets', 'Rarity: Unique', 'Stellar Amulet', '--------', 'Item Level: 81', '--------', 'Unidentified'),
     ninja: {
       ok: true,
       unit: 'ex',
-      name: 'Crystal Focus',
+      name: 'Stellar Amulet',
       frameType: 3,
       quantity: 1,
       divineChaos: 63.67,
@@ -117,8 +151,8 @@ const ITEMS: Record<string, PriceCheckPayload> = {
       totalChaos: 1.2,
       approximate: true,
       candidates: [
-        { name: 'Serpent\'s Lesson', chaos: 120, confidence: 'high' },
-        { name: 'The Eternal Spark', chaos: 1.2, confidence: 'high' }
+        { name: 'Astramentis', chaos: 12000, confidence: 'high' },
+        { name: 'Fellflight', chaos: 1.2, confidence: 'high' }
       ],
       message: 'Unidentified: one of 2 uniques on this base.'
     }
@@ -169,7 +203,8 @@ let nextId = 1
                 id: hex(i),
                 listing: {
                   indexed: new Date(Date.now() - i * 60_000).toISOString(),
-                  offers: [{ exchange: { currency: 'chaos', amount: 148 + i }, item: { amount: 1, stock: 10 + i } }],
+                  // No PoE 2 as ofertas vêm em mais de uma moeda na mesma resposta.
+                  offers: [{ exchange: { currency: args.game === 'poe2' && i % 2 ? 'exalted' : args.game === 'poe2' ? 'divine' : 'chaos', amount: 148 + i }, item: { amount: 1, stock: 10 + i } }],
                   account: { name: `bulk${i}`, lastCharacterName: `B${i}`, online: {} }
                 }
               }

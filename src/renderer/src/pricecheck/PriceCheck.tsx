@@ -1,27 +1,18 @@
 import { invoke } from '@tauri-apps/api/core'
 import { useCallback, useEffect, useLayoutEffect, useReducer, useRef, useState } from 'react'
-import type { PriceCheckPayload } from '../../../shared/types'
-import {
-  identifyAs,
-  isStatFilter,
-  ItemRarity,
-  moreListings,
-  prepareCheck,
-  prepareItem,
-  searchBulk,
-  searchKind,
-  searchTrade,
-  uniqueCandidates,
-  unknownMods,
-  type BaseType,
-  type BulkResult,
-  type FilterOrGroup,
-  type ItemFilters,
-  type ParsedItem,
-  type PreparedCheck,
-  type StatFilter,
-  type TradeSearch
-} from '../../../trade'
+import type { Game, PriceCheckPayload } from '../../../shared/types'
+import type {
+  BaseType,
+  BulkResult,
+  FilterOrGroup,
+  ItemFilters,
+  ParsedItem,
+  PreparedCheck,
+  StatFilter,
+  StatOption,
+  TradeEngine,
+  TradeSearch
+} from '../../../trade/engine'
 import { ago, num, price } from '../lib/format'
 
 /* ---------- utilidades ---------- */
@@ -45,7 +36,11 @@ const CURRENCY_LABEL: Record<string, string> = {
 }
 const currency = (c: string): string => CURRENCY_LABEL[c] ?? c
 
-/** Erros do parser do Awakened em texto legível. */
+function isStatFilter(f: FilterOrGroup): f is StatFilter {
+  return !('group' in f && f.group)
+}
+
+/** Erros do parser (Awakened, Exiled Exchange 2) em texto legível. */
 function tradeErrorText(code: string): string {
   if (code === 'item.unknown') return "No trade search for this item: it isn't in the trade data yet (new items show up after a data update)."
   if (code === 'item.parse_error') return "Couldn't read this item for a trade search."
@@ -78,7 +73,9 @@ const TAG_LABEL: Record<string, string> = {
   fractured: 'fractured',
   veiled: 'veiled',
   property: 'property',
-  variant: 'variant'
+  variant: 'variant',
+  rune: 'augment',
+  'added-rune': 'augment'
 }
 
 type SearchState =
@@ -90,6 +87,8 @@ type SearchState =
 
 interface Check {
   payload: PriceCheckPayload
+  /** Motor de busca do jogo do item (presente sempre que há `prepared`). */
+  engine?: TradeEngine
   prepared?: PreparedCheck
   error?: string
   presetId: string
@@ -132,7 +131,7 @@ function NumInput(props: { value: number | '' | undefined; placeholder?: number;
   )
 }
 
-function StatRow({ s, onChange, nested }: { s: StatFilter; onChange: () => void; nested?: boolean }) {
+function StatRow({ s, onChange, nested, options = [] }: { s: StatFilter; onChange: () => void; nested?: boolean; options?: StatOption[] }) {
   const pct = rollPercent(s)
   const tag = TAG_LABEL[s.tag] ?? s.tag
   return (
@@ -152,6 +151,23 @@ function StatRow({ s, onChange, nested }: { s: StatFilter; onChange: () => void;
           {tag && <span className={`stat-tag t-${s.tag}`}>{tag}</span>}
         </span>
       </label>
+      {options.length > 1 && (
+        <span className="stat-options">
+          {options.map((o) => (
+            <button
+              type="button"
+              key={o.label}
+              className={`stat-option${o.on ? ' on' : ''}`}
+              onClick={() => {
+                o.select()
+                onChange()
+              }}
+            >
+              {o.label}
+            </button>
+          ))}
+        </span>
+      )}
       {s.roll && (
         <span className="stat-roll">
           {pct !== null && (
@@ -223,8 +239,7 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
       </Chip>
     )
   }
-  const numeric = (key: keyof ItemFilters, label: (v: number) => string) => {
-    const n = f[key] as { value: number; max?: number; disabled: boolean } | undefined
+  const chip = (key: string, n: { value: number; disabled: boolean } | undefined, label: (v: number) => string) => {
     if (!n) return
     chips.push(
       <Chip key={key} on={!n.disabled} onClick={toggle(n)}>
@@ -232,13 +247,34 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
       </Chip>
     )
   }
+  const numeric = (key: keyof ItemFilters, label: (v: number) => string) =>
+    chip(key, f[key] as { value: number; disabled: boolean } | undefined, label)
+  if (f.discriminator?.value) {
+    chips.push(
+      <Chip key="variant" on title="Item variant (always searched)">
+        {f.discriminator.value}
+      </Chip>
+    )
+  }
   numeric('itemLevel', (v) => `iLvl ${v}+`)
+  chip('reqLevel', f.requires?.level, (v) => `Req. level ≤ ${v}`)
   numeric('linkedSockets', (v) => `${v}L`)
+  numeric('augmentSockets', (v) => `${v} sockets`)
+  numeric('socketNumber', (v) => `${v} sockets`)
   numeric('whiteSockets', (v) => `${v} white`)
   numeric('quality', (v) => `Q ${v}%+`)
   numeric('gemLevel', (v) => `Level ${v}+`)
   numeric('mapTier', (v) => `T${v}`)
-  numeric('areaLevel', (v) => `Area ${v}+`)
+  // Com pontos de ascendência, uma área de nível menor vale mais: o filtro é o máximo.
+  numeric('areaLevel', (v) => (f.awardedAscendancyPoints ? `Area ≤ ${v}` : `Area ${v}+`))
+  numeric('awardedAscendancyPoints', (v) => `${v} ascendancy points`)
+  if (f.ultimatumHint) {
+    chips.push(
+      <Chip key="ultimatum" on={!f.ultimatumHint.disabled} onClick={toggle(f.ultimatumHint)}>
+        {f.ultimatumHint.value}
+      </Chip>
+    )
+  }
   numeric('stackSize', (v) => `Stack ${v}+`)
   numeric('sentinelCharge', (v) => `Charge ${v}`)
   for (const inf of f.influences ?? []) {
@@ -264,7 +300,9 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
       </Chip>
     )
   }
-  if (f.unidentified) {
+  // PoE 2: com nível de não identificado, só ele aparece (como no Exiled Exchange 2).
+  numeric('unidentifiedTier', (v) => `Unidentified tier ${v}+`)
+  if (f.unidentified && !f.unidentifiedTier) {
     chips.push(
       <Chip key="unid" on={!f.unidentified.disabled} onClick={toggle(f.unidentified)}>
         Unidentified
@@ -290,6 +328,13 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
     chips.push(
       <Chip key="mirror" on onClick={toggle(f.mirrored)}>
         {f.mirrored.disabled ? 'Not mirrored' : 'Mirrored'}
+      </Chip>
+    )
+  }
+  if (f.sanctified) {
+    chips.push(
+      <Chip key="sanctified" on onClick={toggle(f.sanctified)}>
+        {f.sanctified.disabled ? 'Not sanctified' : 'Sanctified'}
       </Chip>
     )
   }
@@ -322,6 +367,7 @@ function Listings({ s, onMore }: { s: Extract<SearchState, { status: 'trade' }>;
               <td className="li">
                 {l.level ? `lvl ${l.level}` : l.itemLevel && l.itemLevel !== 'undefined' ? `ilvl ${l.itemLevel}` : ''}
                 {l.quality ? ` · ${l.quality}` : ''}
+                {l.gemSockets ? ` · ${l.gemSockets} sockets` : ''}
                 {l.corrupted ? ' · corr.' : ''}
               </td>
               <td className="la">{l.relativeDate}</td>
@@ -382,28 +428,29 @@ function BulkListings({ data }: { data: BulkResult }) {
 
 /* ---------- janela ---------- */
 
-export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p: PriceCheckPayload) => void) => void }) {
+export function PriceCheck(props: { loadEngine: (game: Game) => Promise<TradeEngine>; register: (fn: (p: PriceCheckPayload) => void) => void }) {
   const [check, setCheck] = useState<Check | null>(null)
   const [search, setSearch] = useState<SearchState>({ status: 'idle' })
-  const [dataLoaded, setDataLoaded] = useState(false)
+  const [loading, setLoading] = useState(false)
   const [, bump] = useReducer((x: number) => x + 1, 0)
   const rootRef = useRef<HTMLDivElement>(null)
   const seq = useRef(0)
   const pendingVisible = useRef(false)
+  const latest = useRef<PriceCheckPayload | null>(null)
 
   const league = check?.payload.league ?? ''
 
   const runSearch = useCallback(async (c: Check) => {
-    if (!c.prepared || !c.filters || !c.stats || !c.payload.league) return
+    if (!c.engine || !c.prepared || !c.filters || !c.stats || !c.payload.league) return
     const my = ++seq.current
     setSearch({ status: 'loading' })
     try {
-      const kind = searchKind(c.prepared.item, { filters: c.filters, stats: c.stats })
+      const kind = c.engine.searchKind(c.prepared.item, { filters: c.filters, stats: c.stats })
       if (kind === 'bulk') {
-        const data = await searchBulk(c.prepared.item, c.filters)
+        const data = await c.engine.searchBulk(c.prepared.item, c.filters)
         if (my === seq.current) setSearch({ status: 'bulk', data })
       } else {
-        const data = await searchTrade(c.filters, c.stats)
+        const data = await c.engine.searchTrade(c.filters, c.stats, c.prepared.item)
         if (my === seq.current) setSearch({ status: 'trade', data })
       }
     } catch (e) {
@@ -412,11 +459,12 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
   }, [])
 
   const apply = useCallback(
-    (payload: PriceCheckPayload, prepared: PreparedCheck | undefined, error?: string, presetId?: string) => {
+    (payload: PriceCheckPayload, engine: TradeEngine | undefined, prepared: PreparedCheck | undefined, error?: string, presetId?: string) => {
       const id = presetId ?? prepared?.active ?? ''
       const preset = prepared?.presets.find((p) => p.id === id) ?? prepared?.presets[0]
       const c: Check = {
         payload,
+        engine,
         prepared,
         error,
         presetId: preset?.id ?? '',
@@ -427,7 +475,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
       seq.current++
       setSearch({ status: 'idle' })
       // Como o Awakened: pesquisa assim que abre (exceto único não identificado com várias opções).
-      if (prepared && !(prepared.item.isUnidentified && uniqueCandidates(prepared.item).length > 1)) void runSearch(c)
+      if (engine && prepared && !(prepared.item.isUnidentified && engine.uniqueCandidates(prepared.item).length > 1)) void runSearch(c)
     },
     [runSearch]
   )
@@ -436,18 +484,25 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
   useEffect(() => {
     props.register((payload) => {
       pendingVisible.current = true
-      // PoE 2: por enquanto só o preço do poe.ninja (os dados de mods e a busca na trade são do PoE 1).
-      if (payload.game === 'poe2') return apply(payload, undefined)
-      void props.dataReady
-        .then(() => {
-          setDataLoaded(true)
+      latest.current = payload
+      setLoading(true)
+      void props
+        .loadEngine(payload.game)
+        .then((engine) => {
+          // Outro item chegou enquanto os dados deste jogo carregavam.
+          if (latest.current !== payload) return
+          setLoading(false)
           const r = payload.league
-            ? prepareCheck(payload.text, { league: payload.league })
+            ? engine.prepareCheck(payload.text, { league: payload.league })
             : { error: "Pick your league in Exile's Companion first." }
-          if ('error' in r) apply(payload, undefined, r.error)
-          else apply(payload, r)
+          if ('error' in r) apply(payload, engine, undefined, r.error)
+          else apply(payload, engine, r)
         })
-        .catch((e: Error) => apply(payload, undefined, `Could not load mod data: ${e.message}`))
+        .catch((e: Error) => {
+          if (latest.current !== payload) return
+          setLoading(false)
+          apply(payload, undefined, undefined, `Could not load mod data: ${e.message}`)
+        })
       // Mostra já o preço do poe.ninja enquanto os dados de mods carregam (primeiro uso).
       setCheck((cur) => (cur && cur.payload === payload ? cur : { payload, presetId: '' }))
     })
@@ -481,7 +536,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
 
   if (!check) return <div ref={rootRef} className="pc empty-pc" />
 
-  const { payload, prepared } = check
+  const { payload, engine, prepared } = check
   const ninja = payload.ninja
   const item = prepared?.item
   const frame = frameOf(item, ninja.frameType)
@@ -490,21 +545,21 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
   const name = resolved ? item!.info.name : ninja.name
   const base = resolved ? item!.info.unique!.base : ninja.base
   const div = ninja.divineChaos
-  const poe2 = payload.game === 'poe2'
   const unit = ninja.unit ?? 'c'
-  const poe2Candidates = poe2 && (ninja.candidates?.length ?? 0) > 1
-  const candidates = item && item.rarity === ItemRarity.Unique && item.isUnidentified ? uniqueCandidates(item) : []
+  const candidates = engine && item ? engine.uniqueCandidates(item) : []
+  // Sem a busca na trade (item fora dos dados), ao menos os únicos possíveis pela lista do poe.ninja.
+  const ninjaOnly = !!check.error && (ninja.candidates?.length ?? 0) > 1
+  const unknown = engine && item ? engine.unknownMods(item) : []
   // Todos os filtros sempre visíveis (os que o Awakened esconde vêm desmarcados).
   const visibleStats = check.stats ?? []
   const changed = () => bump()
 
   const identify = (u: BaseType) => {
-    if (!item) return
-    const identified = identifyAs(u, item)
-    apply(payload, prepareItem(identified, { league }))
+    if (!item || !engine) return
+    apply(payload, engine, engine.prepareItem(engine.identifyAs(u, item), { league }))
   }
 
-  const pickPreset = (id: string) => apply(payload, prepared, undefined, id)
+  const pickPreset = (id: string) => apply(payload, engine, prepared, undefined, id)
 
   return (
     <div ref={rootRef} className={`pc poe-panel rarity-${RARITY_NAME[frame] ?? 'normal'}`}>
@@ -522,7 +577,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
       {resolved && ninja.candidates?.some((c) => c.name === name) && (
         <div className="ninja">
           <span className="poe-prop">poe.ninja:</span>
-          <span className="ninja-price">{price(ninja.candidates.find((c) => c.name === name)!.chaos, div)}</span>
+          <span className="ninja-price">{price(ninja.candidates.find((c) => c.name === name)!.chaos, div, unit)}</span>
         </div>
       )}
 
@@ -546,12 +601,12 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
           <div className="cands">
             {candidates.map((u) => {
               const n = ninja.candidates?.find((c) => c.name === u.name)
-              const icon = u.icon || n?.icon
+              const icon = (u.icon !== '%NOT_FOUND%' && u.icon) || n?.icon
               return (
                 <button type="button" key={u.refName} className="cand" onClick={() => identify(u)}>
                   {icon ? <img className="cand-icon" src={icon} alt="" loading="eager" /> : <span className="cand-icon none" />}
                   <span className="r-unique cand-name">{u.name}</span>
-                  <span className="cand-price">{n ? price(n.chaos, div) : ''}</span>
+                  <span className="cand-price">{n ? price(n.chaos, div, unit) : ''}</span>
                 </button>
               )
             })}
@@ -559,8 +614,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
         </div>
       )}
 
-      {/* PoE 2: os únicos possíveis pela lista do poe.ninja (sem busca na trade ainda). */}
-      {poe2Candidates && (
+      {ninjaOnly && (
         <div className="section">
           <div className="poe-sep" />
           <div className="section-title">{ninja.message}</div>
@@ -576,7 +630,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
         </div>
       )}
 
-      {!dataLoaded && !poe2 && <div className="muted pad">Loading mod data…</div>}
+      {loading && <div className="muted pad">Loading mod data…</div>}
       {check.error && <div className="muted pad">{tradeErrorText(check.error)}</div>}
 
       {prepared && check.filters && (
@@ -598,7 +652,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
             <div className="stats">
               {visibleStats.map((s, i) =>
                 isStatFilter(s) ? (
-                  <StatRow key={`${s.statRef}-${i}`} s={s} onChange={changed} />
+                  <StatRow key={`${s.statRef}-${i}`} s={s} onChange={changed} options={engine?.statOptions(s)} />
                 ) : (
                   <div key={`g-${i}`} className="group">
                     <StatRow s={s.meta} onChange={changed} />
@@ -610,9 +664,9 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
               )}
             </div>
           )}
-          {unknownMods(prepared.item).length > 0 && (
+          {unknown.length > 0 && (
             <div className="stats unknown">
-              {unknownMods(prepared.item).map((m, i) => (
+              {unknown.map((m, i) => (
                 <div key={`u-${i}`} className="stat off" title="Not recognized: this mod can't be used as a trade filter">
                   <span className="stat-main">
                     <span className="unknown-mark">?</span>
@@ -662,7 +716,8 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
                 onMore={() => {
                   const cur = search
                   setSearch({ ...cur, loadingMore: true })
-                  void moreListings(cur.data)
+                  void engine!
+                    .moreListings(cur.data)
                     .then((more) => setSearch({ status: 'trade', data: { ...cur.data, listings: [...cur.data.listings, ...more] } }))
                     .catch((e: Error) => setSearch({ status: 'error', message: e.message }))
                 }}
@@ -682,8 +737,7 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
         </>
       )}
 
-      {!prepared && ninja.message && !poe2Candidates && <div className="muted pad">{ninja.message}</div>}
-      {poe2 && ninja.unitChaos !== undefined && <div className="muted pad">Trade search for PoE 2 is coming in the next update.</div>}
+      {!prepared && ninja.message && !ninjaOnly && <div className="muted pad">{ninja.message}</div>}
       {ninja.pricesUpdatedAt && !prepared && <div className="pc-foot">poe.ninja · updated {ago(ninja.pricesUpdatedAt)}</div>}
     </div>
   )

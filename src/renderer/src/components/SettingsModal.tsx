@@ -173,7 +173,7 @@ export function SettingsModal({ state, update, layoutPref, detectedLayout, onLay
             <span className="hint">
               {priceClash
                 ? 'Same key as the overlay: pick another one.'
-                : 'Hover an item in game and press it: the poe.ninja price shows next to the cursor, and goes away when you move the mouse. Uniques, currency, gems, maps, cards, cluster jewels, ilvl 82+ bases and more. Rares need a trade search (coming later).'}
+                : 'Hover an item in game and press it: its poe.ninja price and a trade search with its mods show next to the cursor. Works in PoE 1 and PoE 2.'}
             </span>
           </div>
           <div className="field">

@@ -13,7 +13,7 @@ A companion for Path of Exile (formerly **Stash Ledger**): see what your stash i
 - **Automatic snapshots** every 5 to 60 minutes.
 - **Drop alerts**: a siren pops up over the game, with sound, when a valuable item lands in your stash (1 divine or more by default).
 - **In-game overlay**: Shift + Space opens the app on top of the game; Alt + D price checks the item under the cursor; hotkeys for chat commands (hideout, Kingsmarch, character select…).
-- **Path of Exile 2 (in progress)**: the app notices which game is open and switches to it, with a separate league for each game. In PoE 2 you get a searchable list of every poe.ninja price in exalted and divines, Alt + D shows the poe.ninja price of the item under the cursor, and the overlay and chat hotkeys work too. Trade search for PoE 2 is coming. Stash value, drop alerts and history are PoE 1 only for now, because GGG's stash API doesn't cover PoE 2 yet.
+- **Path of Exile 2 (in progress)**: the app notices which game is open and switches to it, with a separate league for each game. In PoE 2 you get a searchable list of every poe.ninja price in exalted and divines, Alt + D price checks the item under the cursor with a trade search, like in PoE 1, and the overlay and chat hotkeys work too. Stash value, drop alerts and history are PoE 1 only for now, because GGG's stash API doesn't cover PoE 2 yet.
 - **Fits your screen**: the layout adapts to your window size, with a three-column view for ultrawide monitors.
 - **Light**: a few MB to download and install, low memory use, and a price cache of a couple hundred KB.
 - **Updates itself**: new versions download and install automatically, and every update is cryptographically signed.
@@ -76,7 +76,7 @@ Markers in the item table:
 Exile's Companion is meant to stay open while you play. It has no taskbar button. Closing the window only hides it: the app keeps running in the **system tray** (next to the clock), so alerts, automatic snapshots and hotkeys keep working. Click the tray icon to open it again; right-click it and choose **Quit** to close it for real.
 
 - **Shift + Space** in game opens Exile's Companion on top of the game. Press it again, press **Esc** or click the game to hide it; the game gets the focus back.
-- **Alt + D** over an item (inventory, stash or ground) opens the **price check** next to the cursor, like Awakened PoE Trade:
+- **Alt + D** over an item (inventory, stash or ground) opens the **price check** next to the cursor, like Awakened PoE Trade (and Exiled Exchange 2 in PoE 2):
   - the **poe.ninja price** right away (uniques with links and variants, currency, gems, maps, cards, cluster jewels, bases…);
   - a **trade search** with the item's mods as filters: each one with its roll, how good the roll is within its tier, and editable minimum/maximum (by default 10% below your roll). Rares use the pseudo totals (total life, total resistances), like Awakened;
   - item filters you can toggle: item level, links, quality, gem level, map tier, influences, corruption, rarity, exact base or any base of the category;

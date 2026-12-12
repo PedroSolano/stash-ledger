@@ -4,6 +4,7 @@
 //! - Anônimo: nenhum cookie é enviado (o POESESSID do modo sessão não sai para a trade).
 //! - Limites lidos dos cabeçalhos X-Rate-Limit-* (limitador separado do da stash). Se a espera
 //!   passar de alguns segundos, devolve um erro "tente em N s" em vez de travar a janela.
+//! - PoE 1 usa /api/trade e PoE 2 /api/trade2, com o mesmo formato de chamada.
 //! - A API da trade não faz parte da documentação oficial da GGG (mesmo caso do endpoint antigo
 //!   da stash); ferramentas como o Awakened a usam há anos.
 
@@ -12,11 +13,20 @@ use serde_json::Value;
 use std::time::Duration;
 use tokio::sync::Mutex;
 
+use crate::game::Game;
 use crate::ratelimit::{now_ms, Limiter};
 
 const BASE: &str = "https://www.pathofexile.com";
 /// Espera máxima aceita antes de desistir com "tente de novo em N s".
 const MAX_WAIT_MS: u64 = 4_000;
+
+/// Trecho do caminho da API de cada jogo; também separa os limites de requisição de cada um.
+fn api(game: Game) -> &'static str {
+    match game {
+        Game::Poe1 => "trade",
+        Game::Poe2 => "trade2",
+    }
+}
 
 fn url(path: &[&str]) -> Result<url::Url, String> {
     let mut u = url::Url::parse(BASE).map_err(|e| e.to_string())?;
@@ -69,36 +79,36 @@ async fn send(
     }
 }
 
-pub async fn search(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, league: &str, body: &Value) -> Result<Value, String> {
+pub async fn search(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, game: Game, league: &str, body: &Value) -> Result<Value, String> {
     valid_league(league)?;
     let req = client
-        .post(url(&["api", "trade", "search", league])?)
+        .post(url(&["api", api(game), "search", league])?)
         .header(USER_AGENT, ua)
         .header(ACCEPT, "application/json")
         .header(CONTENT_TYPE, "application/json")
         .body(body.to_string());
-    send(limiter, "trade-search", req).await
+    send(limiter, &format!("{}-search", api(game)), req).await
 }
 
-pub async fn fetch(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, ids: &[String], query: &str) -> Result<Value, String> {
+pub async fn fetch(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, game: Game, ids: &[String], query: &str) -> Result<Value, String> {
     if !valid_ids(ids) || !valid_query_id(query) {
         return Err("Invalid trade result ids.".into());
     }
-    let mut u = url(&["api", "trade", "fetch", &ids.join(",")])?;
+    let mut u = url(&["api", api(game), "fetch", &ids.join(",")])?;
     u.query_pairs_mut().append_pair("query", query);
     let req = client.get(u).header(USER_AGENT, ua).header(ACCEPT, "application/json");
-    send(limiter, "trade-fetch", req).await
+    send(limiter, &format!("{}-fetch", api(game)), req).await
 }
 
-pub async fn exchange(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, league: &str, body: &Value) -> Result<Value, String> {
+pub async fn exchange(client: &reqwest::Client, limiter: &Mutex<Limiter>, ua: &str, game: Game, league: &str, body: &Value) -> Result<Value, String> {
     valid_league(league)?;
     let req = client
-        .post(url(&["api", "trade", "exchange", league])?)
+        .post(url(&["api", api(game), "exchange", league])?)
         .header(USER_AGENT, ua)
         .header(ACCEPT, "application/json")
         .header(CONTENT_TYPE, "application/json")
         .body(body.to_string());
-    send(limiter, "trade-exchange", req).await
+    send(limiter, &format!("{}-exchange", api(game)), req).await
 }
 
 #[cfg(test)]
@@ -127,7 +137,9 @@ mod tests {
 
     #[test]
     fn league_is_percent_encoded_in_the_path() {
-        let u = url(&["api", "trade", "search", "Hardcore Keepers"]).unwrap();
+        let u = url(&["api", api(Game::Poe1), "search", "Hardcore Keepers"]).unwrap();
         assert_eq!(u.as_str(), "https://www.pathofexile.com/api/trade/search/Hardcore%20Keepers");
+        let u = url(&["api", api(Game::Poe2), "search", "HC Conquerors of Wraeclast"]).unwrap();
+        assert_eq!(u.as_str(), "https://www.pathofexile.com/api/trade2/search/HC%20Conquerors%20of%20Wraeclast");
     }
 }

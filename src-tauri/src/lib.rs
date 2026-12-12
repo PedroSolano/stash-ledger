@@ -583,18 +583,18 @@ fn overlay_done(app: AppHandle) {
 /* ---------- busca na trade (price check) ---------- */
 
 #[tauri::command]
-async fn trade_search(state: State<'_, AppState>, league: String, body: Value) -> Result<Value, String> {
-    trade::search(&state.ggg, &state.trade_limiter, &state.ninja_ua(), &league, &body).await
+async fn trade_search(state: State<'_, AppState>, game: Option<String>, league: String, body: Value) -> Result<Value, String> {
+    trade::search(&state.ggg, &state.trade_limiter, &state.ninja_ua(), Game::parse(game.as_deref()), &league, &body).await
 }
 
 #[tauri::command]
-async fn trade_fetch(state: State<'_, AppState>, ids: Vec<String>, query: String) -> Result<Value, String> {
-    trade::fetch(&state.ggg, &state.trade_limiter, &state.ninja_ua(), &ids, &query).await
+async fn trade_fetch(state: State<'_, AppState>, game: Option<String>, ids: Vec<String>, query: String) -> Result<Value, String> {
+    trade::fetch(&state.ggg, &state.trade_limiter, &state.ninja_ua(), Game::parse(game.as_deref()), &ids, &query).await
 }
 
 #[tauri::command]
-async fn trade_exchange(state: State<'_, AppState>, league: String, body: Value) -> Result<Value, String> {
-    trade::exchange(&state.ggg, &state.trade_limiter, &state.ninja_ua(), &league, &body).await
+async fn trade_exchange(state: State<'_, AppState>, game: Option<String>, league: String, body: Value) -> Result<Value, String> {
+    trade::exchange(&state.ggg, &state.trade_limiter, &state.ninja_ua(), Game::parse(game.as_deref()), &league, &body).await
 }
 
 /* ---------- atalhos, janela e bandeja ---------- */

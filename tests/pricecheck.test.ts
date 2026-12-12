@@ -126,13 +126,13 @@ describe('price check pelo texto copiado do jogo', () => {
     expect(r.unitChaos).toBe(266)
   })
 
-  it('base ilvl 85 de um raro; raro sem preço explica o motivo', () => {
+  it('base ilvl 85 de um raro; raro sem preço diz que o poe.ninja não tem', () => {
     const vise = check(t('Item Class: Belts', 'Rarity: Rare', 'Gale Clasp', 'Stygian Vise', '--------', 'Item Level: 85', '--------', '+40 to maximum Life'))
     expect(vise.unitChaos).toBe(333)
     const ring = check(t('Item Class: Rings', 'Rarity: Rare', 'Doom Loop', 'Two-Stone Ring', '--------', 'Item Level: 80'))
     expect(ring.ok).toBe(true)
     expect(ring.unitChaos).toBeUndefined()
-    expect(ring.message).toMatch(/trade search/)
+    expect(ring.message).toMatch(/no price/)
   })
 
   it('vísceras (raridade nova): preço pelo nome e pelo mod', () => {

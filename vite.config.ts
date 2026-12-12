@@ -2,8 +2,14 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-/** Código portado do Awakened PoE Trade importa como '@/parser', '@/assets/data'… */
-export const APT_ALIAS = { '@': fileURLToPath(new URL('./src/trade/apt', import.meta.url)) }
+/**
+ * Código portado do Awakened PoE Trade (PoE 1) importa como '@/parser', '@/assets/data'…; o do Exiled
+ * Exchange 2 (PoE 2) usa '@ee2/…'.
+ */
+export const APT_ALIAS = {
+  '@ee2': fileURLToPath(new URL('./src/trade/ee2', import.meta.url)),
+  '@': fileURLToPath(new URL('./src/trade/apt', import.meta.url))
+}
 
 // Frontend do Tauri: servido em 127.0.0.1:5173 no dev e gerado em dist-web no build.
 export default defineConfig({

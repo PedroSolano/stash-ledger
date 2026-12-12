@@ -1,5 +1,5 @@
 /**
- * Busca na trade no estilo do Awakened PoE Trade. O parser, os filtros e a montagem da consulta são
+ * Busca na trade do PoE 1 no estilo do Awakened PoE Trade (PoE 2: ./poe2.ts). O parser, os filtros e a montagem da consulta são
  * do Awakened (MIT, código em ./apt com a licença); aqui fica só a cola com o Exile's Companion.
  */
 import { init, ITEMS_ITERATOR, type BaseType } from '@/assets/data'
@@ -14,6 +14,7 @@ import {
   requestTradeResultList,
   type PricingResult
 } from '@/web/price-check/trade/pathofexile-trade'
+import { cleanKeywordMarkup } from './text'
 
 export type { BaseType, BulkSearch, FilterOrGroup, FilterPreset, ItemFilters, ParsedItem, PricingResult, StatFilter, TradeTransport }
 export { ItemCategory, ItemRarity, setTradeTransport }
@@ -46,11 +47,6 @@ export interface PrepareOptions {
   searchStatRange?: number
   /** Só anúncios com compra imediata (merchant). */
   merchantOnly?: boolean
-}
-
-/** Palavras-chave com dica no jogo podem vir marcadas: "[Faster|faster]" → "faster", "[Faster]" → "Faster". */
-export function cleanKeywordMarkup(text: string): string {
-  return text.replace(/\[([^\]|\n]+)\|([^\]\n]+)\]/g, '$2').replace(/\[([^\]|\n]+)\]/g, '$1')
 }
 
 /**

@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadTradeData, prepareCheck, unknownMods, isStatFilter } from '../src/trade'
-import { hintless, STAT_BY_MATCH_STR_V2, type StatOrGroup } from '../src/trade/apt/assets/data'
+import { STAT_BY_MATCH_STR_V2, type StatOrGroup } from '../src/trade/apt/assets/data'
+import { hintless } from '../src/trade/lookups'
 
 // Varredura de todos os mods dos dados reais do Awakened: cada texto que o jogo pode copiar tem
 // que achar o seu registro, para nenhum mod aparecer como "not searchable" por diferença de texto.
