@@ -436,16 +436,14 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
   useEffect(() => {
     props.register((payload) => {
       pendingVisible.current = true
+      // PoE 2: por enquanto só o preço do poe.ninja (os dados de mods e a busca na trade são do PoE 1).
+      if (payload.game === 'poe2') return apply(payload, undefined)
       void props.dataReady
         .then(() => {
           setDataLoaded(true)
-          // Os dados de mods e a busca na trade ainda são só do PoE 1.
-          const r =
-            payload.game === 'poe2'
-              ? { error: 'Trade search for Path of Exile 2 is coming in the next updates.' }
-              : payload.league
-                ? prepareCheck(payload.text, { league: payload.league })
-                : { error: "Pick your league in Exile's Companion first." }
+          const r = payload.league
+            ? prepareCheck(payload.text, { league: payload.league })
+            : { error: "Pick your league in Exile's Companion first." }
           if ('error' in r) apply(payload, undefined, r.error)
           else apply(payload, r)
         })
@@ -492,6 +490,9 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
   const name = resolved ? item!.info.name : ninja.name
   const base = resolved ? item!.info.unique!.base : ninja.base
   const div = ninja.divineChaos
+  const poe2 = payload.game === 'poe2'
+  const unit = ninja.unit ?? 'c'
+  const poe2Candidates = poe2 && (ninja.candidates?.length ?? 0) > 1
   const candidates = item && item.rarity === ItemRarity.Unique && item.isUnidentified ? uniqueCandidates(item) : []
   // Todos os filtros sempre visíveis (os que o Awakened esconde vêm desmarcados).
   const visibleStats = check.stats ?? []
@@ -530,9 +531,9 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
           <span className="poe-prop">poe.ninja:</span>
           <span className="ninja-price">
             {(ninja.candidates?.length ?? 0) > 1 ? 'from ' : ninja.approximate ? '≈ ' : ''}
-            {price(ninja.totalChaos ?? ninja.unitChaos, div)}
+            {price(ninja.totalChaos ?? ninja.unitChaos, div, unit)}
           </span>
-          {ninja.quantity > 1 && <span className="ninja-sub">{price(ninja.unitChaos, div)} each</span>}
+          {ninja.quantity > 1 && <span className="ninja-sub">{price(ninja.unitChaos, div, unit)} each</span>}
           {ninja.detail && !(ninja.candidates?.length ?? 0) && <span className="ninja-sub">{ninja.detail}</span>}
           {ninja.confidence === 'low' && <span className="tag warn">low confidence</span>}
         </div>
@@ -558,7 +559,24 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
         </div>
       )}
 
-      {!dataLoaded && <div className="muted pad">Loading mod data…</div>}
+      {/* PoE 2: os únicos possíveis pela lista do poe.ninja (sem busca na trade ainda). */}
+      {poe2Candidates && (
+        <div className="section">
+          <div className="poe-sep" />
+          <div className="section-title">{ninja.message}</div>
+          <div className="cands">
+            {ninja.candidates!.map((c) => (
+              <div key={c.name} className="cand static">
+                {c.icon ? <img className="cand-icon" src={c.icon} alt="" loading="eager" /> : <span className="cand-icon none" />}
+                <span className="r-unique cand-name">{c.name}</span>
+                <span className="cand-price">{price(c.chaos, div, unit)}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {!dataLoaded && !poe2 && <div className="muted pad">Loading mod data…</div>}
       {check.error && <div className="muted pad">{tradeErrorText(check.error)}</div>}
 
       {prepared && check.filters && (
@@ -664,7 +682,8 @@ export function PriceCheck(props: { dataReady: Promise<void>; register: (fn: (p:
         </>
       )}
 
-      {!prepared && ninja.message && <div className="muted pad">{ninja.message}</div>}
+      {!prepared && ninja.message && !poe2Candidates && <div className="muted pad">{ninja.message}</div>}
+      {poe2 && ninja.unitChaos !== undefined && <div className="muted pad">Trade search for PoE 2 is coming in the next update.</div>}
       {ninja.pricesUpdatedAt && !prepared && <div className="pc-foot">poe.ninja · updated {ago(ninja.pricesUpdatedAt)}</div>}
     </div>
   )

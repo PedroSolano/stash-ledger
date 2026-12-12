@@ -1,7 +1,8 @@
-import type { PoeItem, PriceCheckResult } from '../shared/types'
+import type { Game, PoeItem, PriceCheckResult } from '../shared/types'
 import { magicBaseCandidates, parseItemText } from './pricing/clipboard'
 import { norm, type PriceEntry, type PriceIndex } from './pricing/priceIndex'
 import { confidenceOf, priceItem, type PriceMatch, type PricingOptions } from './pricing/priceItem'
+import { plainBase, priceItem2 } from './pricing/priceItem2'
 
 /** Nome para mostrar: "Kaom's Heart" / "Divine Orb" / base do raro. */
 function displayName(item: PoeItem): string {
@@ -20,7 +21,7 @@ function priceMagic(item: PoeItem, idx: PriceIndex, opts: PricingOptions): Price
 
 /** Únicos possíveis para um único não identificado dessa base (um por nome, a variante mais listada). */
 function uniqueCandidates(item: PoeItem, idx: PriceIndex, opts: PricingOptions): PriceCheckResult['candidates'] {
-  const list = idx.uniqueByBase.get(norm(item.baseType))?.filter((e) => !e.links && !e.mutated?.length) ?? []
+  const list = idx.uniqueByBase.get(norm(plainBase(item.baseType)))?.filter((e) => !e.links && !e.mutated?.length) ?? []
   const byName = new Map<string, PriceEntry>()
   for (const e of list) {
     const cur = byName.get(e.name)
@@ -43,10 +44,17 @@ export function checkPrice(
   text: string,
   idx: PriceIndex,
   opts: PricingOptions,
-  meta: { league: string; updatedAt: number | null }
+  meta: { league: string; updatedAt: number | null },
+  game: Game = 'poe1'
 ): PriceCheckResult {
   const parsed = parseItemText(text)
-  const base = { divineChaos: idx.divineChaos, league: meta.league, pricesUpdatedAt: meta.updatedAt }
+  const poe2 = game === 'poe2'
+  const base = {
+    divineChaos: idx.divineChaos,
+    league: meta.league,
+    pricesUpdatedAt: meta.updatedAt,
+    ...(poe2 ? { unit: 'ex' as const } : {})
+  }
   if (!parsed) {
     return { ...base, ok: false, name: 'Not an item', frameType: 0, quantity: 1, message: 'Hover an item in the game and try again.' }
   }
@@ -70,7 +78,9 @@ export function checkPrice(
           : 'Unidentified: the only unique on this base.'
     }
   }
-  const match = priceItem(item, idx, opts) ?? (item.frameType === 1 ? priceMagic(item, idx, opts) : null)
+  const match = poe2
+    ? priceItem2(item, idx, opts)
+    : (priceItem(item, idx, opts) ?? (item.frameType === 1 ? priceMagic(item, idx, opts) : null))
   if (!match) {
     result.message =
       item.frameType === 2 || item.frameType === 1

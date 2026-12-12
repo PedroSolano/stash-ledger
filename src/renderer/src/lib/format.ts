@@ -1,3 +1,5 @@
+import type { PriceUnit } from '../../../shared/types'
+
 // Interface em inglês (é como o jogo é jogado), com números e datas no formato en-US.
 const LOCALE = 'en-US'
 const nf0 = new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 0 })
@@ -15,14 +17,16 @@ export function compactNum(n: number): string {
   return Math.abs(n) >= 10000 ? compact.format(n) : nf0.format(n)
 }
 
-/** Valor em chaos formatado: usa divines quando passa de 1 div. */
-export function price(chaos: number, divine: number | null | undefined): string {
+/** Valor na moeda base do jogo (chaos, ou exalted no PoE 2) formatado: usa divines quando passa de 1 div. */
+export function price(chaos: number, divine: number | null | undefined, unit: PriceUnit = 'c'): string {
   if (divine && Math.abs(chaos) >= divine) {
     const d = chaos / divine
     return `${Math.abs(d) >= 100 ? num(d) : num(d, Math.abs(d) >= 10 ? 1 : 2)} div`
   }
-  if (Math.abs(chaos) >= 100) return `${num(chaos)} c`
-  return `${num(chaos, Math.abs(chaos) >= 10 ? 1 : 2)} c`
+  if (Math.abs(chaos) >= 100) return `${num(chaos)} ${unit}`
+  // Trocados: "0.02 ex" ainda diz algo, "0 ex" não.
+  if (chaos > 0 && chaos < 0.01) return `<0.01 ${unit}`
+  return `${num(chaos, Math.abs(chaos) >= 10 ? 1 : 2)} ${unit}`
 }
 
 export function chaosText(chaos: number): string {
@@ -96,7 +100,25 @@ export const CATEGORY_LABEL: Record<string, string> = {
   BaseType: 'Base Types',
   Flask: 'Flasks',
   Beast: 'Beasts',
-  Vial: 'Vials'
+  Vial: 'Vials',
+  // PoE 2
+  Abyss: 'Abyssal Bones',
+  UncutGems: 'Uncut Gems',
+  LineageSupportGems: 'Lineage Gems',
+  SoulCores: 'Soul Cores',
+  Ritual: 'Omens',
+  Delirium: 'Liquid Emotions',
+  Breach: 'Catalysts',
+  Forgemarks: 'Forgemarks & Bloodmarks',
+  UniqueWeapons: 'Unique Weapons',
+  UniqueArmours: 'Unique Armours',
+  UniqueAccessories: 'Unique Accessories',
+  UniqueFlasks: 'Unique Flasks',
+  UniqueCharms: 'Unique Charms',
+  UniqueJewels: 'Unique Jewels',
+  UniqueSanctumRelics: 'Unique Relics',
+  UniqueTablets: 'Unique Tablets',
+  PrecursorTablets: 'Precursor Tablets'
 }
 
 export function categoryLabel(c?: string): string {

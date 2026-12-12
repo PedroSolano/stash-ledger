@@ -43,10 +43,11 @@ const progress = emitter<ProgressEvent>()
 const snapshots = emitter<SnapshotDetail>()
 const updates = emitter<UpdateState>()
 const visibility = emitter<WindowVisibility>()
+const priceUpdates = emitter<Game>()
 
 const controller = new Controller(
   tauriPlatform,
-  { progress: progress.emit, snapshot: snapshots.emit },
+  { progress: progress.emit, snapshot: snapshots.emit, prices: priceUpdates.emit },
   import.meta.env as unknown as Record<string, string | undefined>
 )
 const ready = controller.init()
@@ -189,6 +190,11 @@ const api: StashLedgerApi = {
   },
   selectTabs: (league, ids) => controller.selectTabs(league, ids),
   refreshPrices: (force) => controller.refreshPrices(force),
+  getPriceList: () => controller.priceList(),
+  onPrices: (cb) => {
+    const off = priceUpdates.on(cb)
+    return () => void off()
+  },
   takeSnapshot: () => controller.takeSnapshot(),
   getSnapshots: (league) => controller.getSnapshots(league),
   getLatest: (league) => controller.getLatest(league),

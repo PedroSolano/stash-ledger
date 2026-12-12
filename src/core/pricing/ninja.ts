@@ -10,9 +10,10 @@ export type CompactExchangeLine = [string, number, string, number?]
 /**
  * Linha de item de stash:
  * [nome, base, variante, links, nível da gema, qualidade, corrompido (0/1), nível/ilvl,
- *  itemClass (-1 = ausente), chaos, anúncios, modificadores mutados (lista) ou 0]
+ *  itemClass (-1 = ausente), chaos, anúncios, modificadores mutados (lista) ou 0, ícone (só PoE 2)]
+ * No PoE 2 os valores estão em exalted, não em chaos.
  */
-export type CompactItemLine = [string, string, string, number, number, number, number, number, number, number, number, string[] | 0]
+export type CompactItemLine = [string, string, string, number, number, number, number, number, number, number, number, string[] | 0, string?]
 
 /** Linha de moeda (endpoint legado de reserva): [nome, chaos] */
 export type CompactCurrencyLine = [string, number]
@@ -71,7 +72,7 @@ export interface PriceIndexInput {
 }
 
 function itemLine(l: CompactItemLine): ItemLine {
-  const [name, baseType, variant, links, gemLevel, gemQuality, corrupted, level, itemClass, chaos, listings, mutated] = l
+  const [name, baseType, variant, links, gemLevel, gemQuality, corrupted, level, itemClass, chaos, listings, mutated, icon] = l
   const out: ItemLine = { name, chaosValue: chaos, listingCount: listings }
   if (baseType) out.baseType = baseType
   if (variant) out.variant = variant
@@ -82,6 +83,7 @@ function itemLine(l: CompactItemLine): ItemLine {
   if (level) out.levelRequired = level
   if (itemClass >= 0) out.itemClass = itemClass
   if (Array.isArray(mutated) && mutated.length) out.mutated = mutated
+  if (icon) out.icon = icon
   return out
 }
 

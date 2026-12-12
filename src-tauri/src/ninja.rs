@@ -2,10 +2,14 @@
 //!
 //! - Busca as 50 categorias documentadas em https://poe.ninja/docs/api.
 //! - Guarda só os campos usados na precificação, em listas posicionais, sem ícones de itens.
-//! - Um único arquivo gzip por liga (prices/<liga>.json.gz); ligas sem uso há 30 dias são apagadas.
+//! - Um único arquivo gzip por liga (prices/<liga>.json.gz; no PoE 2, prices/poe2-<liga>.json.gz, porque
+//!   os dois jogos têm uma "Standard"); ligas sem uso há 30 dias são apagadas.
+//! - PoE 2: 24 categorias. A moeda de referência da resposta varia (hoje é o divine) e a taxa muda de
+//!   uma categoria para outra, então cada resposta é convertida para exalted com a taxa dela mesma.
 //! - Requisições condicionais (ETag/304), no máximo 3 simultâneas e nunca antes de 15 min
 //!   (5 min quando forçado), como pede a documentação do poe.ninja.
 
+use crate::game::Game;
 use crate::ratelimit::now_ms;
 use crate::store;
 use futures::stream::{self, StreamExt};
@@ -28,13 +32,25 @@ pub const ITEM: [&str; 29] = [
 ];
 pub const CURRENCY: [&str; 2] = ["Currency", "Fragment"];
 
+pub const EXCHANGE2: [&str; 15] = [
+    "Currency", "Fragments", "Abyss", "UncutGems", "LineageSupportGems", "Essences", "SoulCores", "Idols", "Runes", "Ritual",
+    "Expedition", "Delirium", "Breach", "Verisium", "Forgemarks",
+];
+pub const ITEM2: [&str; 9] = [
+    "UniqueWeapons", "UniqueArmours", "UniqueAccessories", "UniqueFlasks", "UniqueCharms", "UniqueJewels",
+    "UniqueSanctumRelics", "UniqueTablets", "PrecursorTablets",
+];
+
 const MIN_AGE_MS: u64 = 15 * 60 * 1000;
+/// O poe.ninja atualiza os preços do PoE 2 mais ou menos de hora em hora.
+const MIN_AGE2_MS: u64 = 30 * 60 * 1000;
 const FORCE_MIN_AGE_MS: u64 = 5 * 60 * 1000;
 const PRUNE_AFTER_MS: u64 = 30 * 24 * 3600 * 1000;
 const CONCURRENCY: usize = 3;
 
 #[derive(Clone, Copy)]
 struct Cat {
+    game: Game,
     kind: &'static str,
     ty: &'static str,
 }
@@ -45,18 +61,23 @@ impl Cat {
     }
     fn path(&self, league: &str) -> String {
         let q: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("league", league).append_pair("type", self.ty).finish();
+        let game = self.game.as_str();
         match self.kind {
-            "exchange" => format!("/poe1/api/economy/exchange/current/overview?{q}"),
-            "item" => format!("/poe1/api/economy/stash/current/item/overview?{q}"),
-            _ => format!("/poe1/api/economy/stash/current/currency/overview?{q}"),
+            "exchange" => format!("/{game}/api/economy/exchange/current/overview?{q}"),
+            "item" => format!("/{game}/api/economy/stash/current/item/overview?{q}"),
+            _ => format!("/{game}/api/economy/stash/current/currency/overview?{q}"),
         }
     }
 }
 
-fn all() -> Vec<Cat> {
-    EXCHANGE.iter().map(|t| Cat { kind: "exchange", ty: t })
-        .chain(ITEM.iter().map(|t| Cat { kind: "item", ty: t }))
-        .chain(CURRENCY.iter().map(|t| Cat { kind: "currency", ty: t }))
+fn all(game: Game) -> Vec<Cat> {
+    let (exchange, item, currency): (&[&'static str], &[&'static str], &[&'static str]) = match game {
+        Game::Poe1 => (&EXCHANGE, &ITEM, &CURRENCY),
+        Game::Poe2 => (&EXCHANGE2, &ITEM2, &[]),
+    };
+    exchange.iter().map(|t| Cat { game, kind: "exchange", ty: t })
+        .chain(item.iter().map(|t| Cat { game, kind: "item", ty: t }))
+        .chain(currency.iter().map(|t| Cat { game, kind: "currency", ty: t }))
         .collect()
 }
 
@@ -96,24 +117,25 @@ pub fn slug(s: &str) -> String {
     if t.is_empty() { "league".into() } else { t }
 }
 
-fn cache_path(dir: &Path, league: &str) -> PathBuf {
-    dir.join("prices").join(format!("{}.json.gz", slug(league)))
+fn cache_path(dir: &Path, game: Game, league: &str) -> PathBuf {
+    let prefix = if game == Game::Poe2 { "poe2-" } else { "" };
+    dir.join("prices").join(format!("{prefix}{}.json.gz", slug(league)))
 }
 
 /// Versão do formato do cache. Mudou o formato compacto → cache antigo é descartado e baixado de novo.
 /// v2: linhas de câmbio levam o volume negociado (para marcar preços de pouca liquidez).
 const CACHE_V: u32 = 2;
 
-pub fn load(dir: &Path, league: &str) -> Cache {
-    store::read_gz(&cache_path(dir, league))
+pub fn load(dir: &Path, game: Game, league: &str) -> Cache {
+    store::read_gz(&cache_path(dir, game, league))
         .and_then(|b| serde_json::from_slice::<Cache>(&b).ok())
         .filter(|c| c.v == CACHE_V)
         .unwrap_or_else(|| Cache { v: CACHE_V, league: league.to_string(), cats: BTreeMap::new() })
 }
 
-fn save(dir: &Path, cache: &Cache) -> Result<(), String> {
+fn save(dir: &Path, game: Game, cache: &Cache) -> Result<(), String> {
     let bytes = serde_json::to_vec(cache).map_err(|e| e.to_string())?;
-    store::write_gz(&cache_path(dir, &cache.league), &bytes)
+    store::write_gz(&cache_path(dir, game, &cache.league), &bytes)
 }
 
 /// Apaga caches de ligas que não são usadas há mais de 30 dias (ligas antigas ocupam espaço à toa).
@@ -229,6 +251,64 @@ pub fn compact(kind: &str, raw: &Value) -> Value {
     }
 }
 
+/// PoE 2: (exalted por unidade da moeda de referência, exalted por divine), pelas taxas da resposta.
+fn exalted_rates(raw: &Value) -> Option<(f64, f64)> {
+    let rate = |id: &str| raw.pointer(&format!("/core/rates/{id}")).and_then(Value::as_f64).filter(|r| *r > 0.0);
+    let primary = raw.pointer("/core/primary").and_then(Value::as_str)?;
+    let ex = if primary == "exalted" { 1.0 } else { rate("exalted")? };
+    let div = if primary == "divine" { ex } else { rate("divine").map_or(0.0, |r| ex / r) };
+    Some((ex, div))
+}
+
+/// Mesmo formato compacto do PoE 1, com os valores em exalted no lugar de chaos. As linhas de item
+/// levam também o ícone (sem o domínio): ainda não há dados de itens do PoE 2 no app de onde tirá-lo.
+pub fn compact2(kind: &str, raw: &Value) -> Result<Value, String> {
+    let (ex, div) = exalted_rates(raw).ok_or("no exalted rate in the response")?;
+    let lines = raw.get("lines").and_then(Value::as_array).cloned().unwrap_or_default();
+    if kind == "exchange" {
+        let items = raw.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+        let meta: BTreeMap<&str, &Value> = items.iter().map(|i| (s(i, "id"), i)).collect();
+        let l: Vec<Value> = lines
+            .iter()
+            .filter_map(|line| {
+                let m = meta.get(s(line, "id"))?;
+                let value = f(line, "primaryValue") * ex;
+                if value <= 0.0 || s(m, "name").is_empty() {
+                    return None;
+                }
+                Some(json!([s(m, "name"), round_sig(value), s(m, "image"), round_sig(f(line, "volumePrimaryValue") * ex)]))
+            })
+            .collect();
+        let mut out = json!({ "k": "e", "l": l });
+        if div > 0.0 {
+            out["div"] = json!(round_sig(div));
+        }
+        return Ok(out);
+    }
+    let l: Vec<Value> = lines
+        .iter()
+        .filter(|x| f(x, "primaryValue") > 0.0 && !s(x, "name").is_empty())
+        .map(|x| {
+            json!([
+                s(x, "name"),
+                s(x, "baseType"),
+                s(x, "variant"),
+                0,
+                0,
+                0,
+                if x.get("corrupted").and_then(Value::as_bool) == Some(true) { 1 } else { 0 },
+                0,
+                -1,
+                round_sig(f(x, "primaryValue") * ex),
+                f(x, "listingCount") as i64,
+                0,
+                s(x, "icon").trim_start_matches("https://web.poecdn.com")
+            ])
+        })
+        .collect();
+    Ok(json!({ "k": "i", "l": l }))
+}
+
 /* ---------- rede ---------- */
 
 enum Fetched {
@@ -250,14 +330,20 @@ async fn fetch_one(http: &reqwest::Client, base: &str, ua: &str, cat: Cat, leagu
     }
     let etag = res.headers().get(ETAG).and_then(|v| v.to_str().ok()).map(str::to_string);
     let raw: Value = res.json().await.map_err(|e| e.to_string())?;
-    Ok(Fetched::Fresh { etag, d: compact(cat.kind, &raw) })
+    let d = if cat.game == Game::Poe2 { compact2(cat.kind, &raw)? } else { compact(cat.kind, &raw) };
+    Ok(Fetched::Fresh { etag, d })
 }
 
-pub async fn refresh(app: &AppHandle, http: &reqwest::Client, dir: &Path, base: &str, ua: &str, league: &str, force: bool) -> Result<Status, String> {
-    let mut cache = load(dir, league);
+#[allow(clippy::too_many_arguments)]
+pub async fn refresh(app: &AppHandle, http: &reqwest::Client, dir: &Path, base: &str, ua: &str, game: Game, league: &str, force: bool) -> Result<Status, String> {
+    let mut cache = load(dir, game, league);
     let now = now_ms();
-    let min_age = if force { FORCE_MIN_AGE_MS } else { MIN_AGE_MS };
-    let cats = all();
+    let min_age = match (force, game) {
+        (true, _) => FORCE_MIN_AGE_MS,
+        (false, Game::Poe1) => MIN_AGE_MS,
+        (false, Game::Poe2) => MIN_AGE2_MS,
+    };
+    let cats = all(game);
     let total = cats.len();
     let stale: Vec<Cat> = cats.into_iter().filter(|c| cache.cats.get(&c.id()).map_or(true, |e| now.saturating_sub(e.at) >= min_age)).collect();
     let mut done = total - stale.len();
@@ -288,25 +374,25 @@ pub async fn refresh(app: &AppHandle, http: &reqwest::Client, dir: &Path, base: 
         let _ = app.emit("progress", json!({ "kind": "prices", "done": done, "total": total }));
     }
     drop(results);
-    save(dir, &cache)?;
-    prune(dir, &cache_path(dir, league));
+    save(dir, game, &cache)?;
+    prune(dir, &cache_path(dir, game, league));
     let mut status = status_of(&cache);
     status.failed = failed;
     Ok(status)
 }
 
 /// Preços compactos da liga para a interface montar o índice ({ "exchange_Currency": {...}, ... }).
-pub fn prices(dir: &Path, league: &str) -> Option<Value> {
-    let cache = load(dir, league);
+pub fn prices(dir: &Path, game: Game, league: &str) -> Option<Value> {
+    let cache = load(dir, game, league);
     if cache.cats.is_empty() {
         return None;
     }
     Some(Value::Object(cache.cats.into_iter().map(|(k, e)| (k, e.d)).collect()))
 }
 
-/// Ligas com preço no poe.ninja; `game` é "poe1" ou "poe2" (a primeira é a liga atual).
-pub async fn leagues(http: &reqwest::Client, base: &str, ua: &str, game: &str) -> Result<Vec<String>, String> {
-    let game = if game == "poe2" { "poe2" } else { "poe1" };
+/// Ligas com preço no poe.ninja (a primeira é a liga atual).
+pub async fn leagues(http: &reqwest::Client, base: &str, ua: &str, game: Game) -> Result<Vec<String>, String> {
+    let game = game.as_str();
     let res = http
         .get(format!("{}/{game}/api/economy/leagues", base.trim_end_matches('/')))
         .header(USER_AGENT, ua)
@@ -327,8 +413,47 @@ mod tests {
 
     #[test]
     fn category_list_matches_docs() {
-        assert_eq!(all().len(), 50);
-        assert!(Cat { kind: "item", ty: "UniqueWeapon" }.path("Hardcore Covens").contains("league=Hardcore+Covens&type=UniqueWeapon"));
+        assert_eq!(all(Game::Poe1).len(), 50);
+        assert_eq!(all(Game::Poe2).len(), 24);
+        let p = |game, kind, ty| Cat { game, kind, ty }.path("Hardcore Covens");
+        assert_eq!(p(Game::Poe1, "item", "UniqueWeapon"), "/poe1/api/economy/stash/current/item/overview?league=Hardcore+Covens&type=UniqueWeapon");
+        assert_eq!(p(Game::Poe2, "exchange", "Runes"), "/poe2/api/economy/exchange/current/overview?league=Hardcore+Covens&type=Runes");
+        // A "Standard" dos dois jogos não pode dividir o mesmo arquivo.
+        assert_ne!(cache_path(Path::new("x"), Game::Poe1, "Standard"), cache_path(Path::new("x"), Game::Poe2, "Standard"));
+    }
+
+    #[test]
+    fn poe2_values_become_exalted_with_the_rate_of_each_response() {
+        let raw = |core: Value| {
+            json!({
+                "core": core,
+                "lines": [{ "id": "divine", "primaryValue": 1, "volumePrimaryValue": 50 }, { "id": "chaos", "primaryValue": 0.05, "volumePrimaryValue": 10 }],
+                "items": [{ "id": "divine", "name": "Divine Orb", "image": "https://assets.poe.ninja/d.webp" }, { "id": "chaos", "name": "Chaos Orb", "image": "" }]
+            })
+        };
+        // Referência em divine (como hoje): 1 div = 60 ex.
+        let c = compact2("exchange", &raw(json!({ "primary": "divine", "rates": { "exalted": 60, "chaos": 20 } }))).unwrap();
+        assert_eq!(c["div"], json!(60.0));
+        assert_eq!(c["l"], json!([["Divine Orb", 60.0, "https://assets.poe.ninja/d.webp", 3000.0], ["Chaos Orb", 3.0, "", 600.0]]));
+        // Referência em exalted: os valores já estão certos; o divine sai da taxa.
+        let c = compact2("exchange", &raw(json!({ "primary": "exalted", "rates": { "divine": 0.02 } }))).unwrap();
+        assert_eq!(c["div"], json!(50.0));
+        assert_eq!(c["l"][1][1], json!(0.05));
+        // Referência em chaos: 1 c = 3 ex = 0,05 div.
+        let c = compact2("exchange", &raw(json!({ "primary": "chaos", "rates": { "exalted": 3, "divine": 0.05 } }))).unwrap();
+        assert_eq!(c["div"], json!(60.0));
+        // Sem taxa não dá para converter: a categoria falha (e o cache anterior continua valendo).
+        assert!(compact2("exchange", &raw(json!({ "primary": "divine", "rates": {} }))).is_err());
+    }
+
+    #[test]
+    fn poe2_items_keep_the_icon_path() {
+        let raw = json!({ "core": { "primary": "divine", "rates": { "exalted": 50 } }, "lines": [
+            { "name": "From Nothing", "baseType": "Diamond", "variant": null, "primaryValue": 2.4, "listingCount": 15, "corrupted": true, "icon": "https://web.poecdn.com/gen/x.png" },
+            { "name": "Zero", "primaryValue": 0 }
+        ]});
+        let c = compact2("item", &raw).unwrap();
+        assert_eq!(c["l"], json!([["From Nothing", "Diamond", "", 0, 0, 0, 1, 0, -1, 120.0, 15, 0, "/gen/x.png"]]));
     }
 
     #[test]

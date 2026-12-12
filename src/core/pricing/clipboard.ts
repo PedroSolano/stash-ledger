@@ -152,7 +152,7 @@ export function parseItemText(text: string): ParsedItem | null {
 
   for (const section of sections.slice(1)) {
     // Requisitos ("Level: 68" aqui é nível exigido, não nível de gema).
-    if (section[0] === 'Requirements:' || section[0]?.startsWith('Requires ')) continue
+    if (section[0] === 'Requirements:' || /^Requires[ :]/.test(section[0] ?? '')) continue
     // Mod atual do formato avançado (as linhas seguintes ao cabeçalho pertencem a ele).
     let current: ParsedMod | null = null
     let reminder = false

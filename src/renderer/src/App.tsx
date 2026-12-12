@@ -226,6 +226,8 @@ export function App() {
         <Poe2Home
           state={state}
           leagues={leagues}
+          status={progressText(progress)}
+          onError={fail}
           onLeague={(l) => void api.selectLeague(l).then(setState).catch(fail)}
           onSettings={() => setModal('settings')}
         />

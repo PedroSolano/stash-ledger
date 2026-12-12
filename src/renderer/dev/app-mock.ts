@@ -55,6 +55,28 @@ const history = Array.from({ length: 40 }, (_, i) => ({
   tabs: TABS
 }))
 
+// Preços do PoE 2 no formato compacto do backend (valores em exalted).
+const u = (name: string, base: string, value: number, listings: number) => [name, base, '', 0, 0, 0, 0, 0, -1, value, listings, 0, '']
+const POE2_PRICES = {
+  exchange_Currency: {
+    k: 'e',
+    div: 63.67,
+    l: [
+      ['Mirror of Kalandra', 6431, '', 1071],
+      ["Hinekora's Lock", 3721, '', 90000],
+      ['Divine Orb', 63.67, '', 900000],
+      ['Chaos Orb', 3.94, '', 500000],
+      ['Exalted Orb', 1, '', 900000],
+      ['Orb of Augmentation', 0.02362, '', 4000],
+      ['Scroll of Wisdom', 0.0012, '', 900]
+    ]
+  },
+  exchange_UncutGems: { k: 'e', l: [['Uncut Skill Gem (Level 19)', 14.2, '', 9000]] },
+  exchange_LineageSupportGems: { k: 'e', l: [["Ahn's Citadel", 95, '', 900]] },
+  item_UniqueArmours: { k: 'i', l: [u("Atziri's Acuity", 'Vaal Mitts', 410, 80), u("Atziri's Acuity", 'Stocky Mitts', 30, 4)] },
+  item_PrecursorTablets: { k: 'i', l: [['Breach Tablet', 'Breach Tablet', 'Rare', 0, 0, 0, 0, 0, -1, 38, 58, 0, '']] }
+}
+
 const settings = {
   league: 'Keepers',
   selectedTabs: { 'session:Keepers': TABS.map((t) => t.id) },
@@ -75,6 +97,11 @@ const settings = {
       // ?game=poe2 simula o PoE 2 aberto quando o app abriu.
       case 'game_last_seen':
         return new URLSearchParams(location.search).get('game')
+      case 'ninja_status':
+      case 'ninja_refresh':
+        return { updatedAt: now - 12 * 60_000, categories: args.game === 'poe2' ? 5 : 0, failed: [] }
+      case 'ninja_prices':
+        return args.game === 'poe2' ? POE2_PRICES : null
       case 'store_get':
         if (args.name === 'settings') return settings
         if (String(args.name).endsWith('-latest')) return latest

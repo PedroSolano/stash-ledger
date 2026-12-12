@@ -7,6 +7,7 @@ import type {
   PoeItem,
   PriceCheckResult,
   PricedItem,
+  PriceList,
   PriceStatus,
   ProgressEvent,
   Settings,
@@ -20,6 +21,7 @@ import { DEMO_TABS, demoItems } from './demo/fixtures'
 import type { CompactPrices } from './pricing/ninja'
 import { PriceIndex } from './pricing/priceIndex'
 import { DEFAULT_PRICING, valueItems, type TabItems } from './pricing/priceItem'
+import { POE2_PRICING, priceRows } from './pricing/priceItem2'
 import { defaultSettings, sanitizeSettings } from './settings'
 
 /** Status do cache local de preços, como o backend devolve. */
@@ -48,9 +50,9 @@ export interface Platform {
   stashTabs(league: string): Promise<StashTabInfo[]>
   stashItems(league: string, tab: StashTabInfo): Promise<unknown[]>
   ninjaLeagues(game?: Game): Promise<string[]>
-  ninjaStatus(league: string): Promise<NinjaStatus>
-  ninjaRefresh(league: string, force: boolean): Promise<NinjaStatus>
-  ninjaPrices(league: string): Promise<CompactPrices | null>
+  ninjaStatus(league: string, game?: Game): Promise<NinjaStatus>
+  ninjaRefresh(league: string, force: boolean, game?: Game): Promise<NinjaStatus>
+  ninjaPrices(league: string, game?: Game): Promise<CompactPrices | null>
   logError(context: string, message: string, extra?: Record<string, unknown>): Promise<void>
   /** Abre o overlay de alerta no canto superior esquerdo da tela, sem tirar o foco do jogo. */
   showAlert(alert: DropAlert): Promise<void>
@@ -61,6 +63,15 @@ export interface Platform {
 export interface ControllerEvents {
   progress(ev: ProgressEvent): void
   snapshot(snap: SnapshotDetail): void
+  /** O índice de preços em memória foi trocado por um mais novo. */
+  prices?(game: Game): void
+}
+
+/** Índice de preços de uma liga, em memória. */
+interface CheckCache {
+  league: string
+  updatedAt: number | null
+  index: PriceIndex
 }
 
 const MAX_HISTORY = 5000
@@ -246,6 +257,7 @@ export class Controller {
   async selectLeague(league: string): Promise<AppState> {
     if (typeof league !== 'string' || !league || league.length > 100) throw new Error('Invalid league.')
     await this.saveSettings(this.settings.game === 'poe2' ? { ...this.settings, league2: league } : { ...this.settings, league })
+    this.warmPriceCheck()
     return this.state()
   }
 
@@ -259,6 +271,9 @@ export class Controller {
     if (game !== this.settings.game) {
       await this.saveSettings({ ...this.settings, game })
       this.schedule()
+      // Só o índice do jogo ativo fica em memória; o do outro volta do disco se for preciso.
+      this.checkCache.delete(game === 'poe2' ? 'poe1' : 'poe2')
+      this.warmPriceCheck()
     }
     return this.state()
   }
@@ -278,10 +293,12 @@ export class Controller {
   /* ---------- preços ---------- */
 
   async refreshPrices(force: boolean): Promise<PriceStatus> {
-    const league = this.settings.league
+    const game = this.settings.game
+    const league = this.league(game)
     if (!league) throw new Error('Pick a league first.')
-    const status = await this.p.ninjaRefresh(league, force)
+    const status = await this.p.ninjaRefresh(league, force, game)
     this.events.progress({ kind: 'idle' })
+    await this.swapCheckIndex(game, league, status.updatedAt)
     return { league, ...status, divineChaos: null }
   }
 
@@ -289,10 +306,10 @@ export class Controller {
    * As consultas usam o cache local; a rede só entra se o cache estiver vazio ou muito velho
    * (o agendador normalmente já o mantém em dia, a cada `priceRefreshMinutes`).
    */
-  private async ensurePrices(league: string): Promise<{ index: PriceIndex; updatedAt: number | null }> {
-    let status = await this.p.ninjaStatus(league)
-    if (this.pricesStale(status)) status = await this.p.ninjaRefresh(league, false)
-    const cats = await this.p.ninjaPrices(league)
+  private async ensurePrices(league: string, game: Game = 'poe1'): Promise<{ index: PriceIndex; updatedAt: number | null }> {
+    let status = await this.p.ninjaStatus(league, game)
+    if (this.pricesStale(status)) status = await this.p.ninjaRefresh(league, false, game)
+    const cats = await this.p.ninjaPrices(league, game)
     if (!cats) throw new Error('Could not load poe.ninja prices for this league.')
     const index = PriceIndex.fromCompact(cats)
     if (!index.size) throw new Error('Could not load poe.ninja prices for this league.')
@@ -309,11 +326,11 @@ export class Controller {
   /**
    * Índice de preços do price check, mantido em memória enquanto o app roda (o app só fica aberto
    * junto com o jogo). O atalho nunca espera a rede: usa o cache local, mesmo velho, e o
-   * atualiza em segundo plano; o índice é trocado quando o cache novo chega.
+   * atualiza em segundo plano; o índice é trocado quando o cache novo chega. Um por jogo.
    */
-  private checkCache: { league: string; updatedAt: number | null; index: PriceIndex } | null = null
-  private checkLoading: { league: string; promise: Promise<NonNullable<Controller['checkCache']>> } | null = null
-  private checkRefreshing = false
+  private checkCache = new Map<Game, CheckCache>()
+  private checkLoading = new Map<Game, { league: string; promise: Promise<CheckCache> }>()
+  private checkRefreshing = new Set<Game>()
 
   /** Liga de um jogo (a do jogo ativo, sem argumento). */
   league(game: Game = this.settings.game): string | null {
@@ -322,22 +339,27 @@ export class Controller {
 
   /** `game`: de qual jogo o item foi copiado (o backend sabe pela janela em primeiro plano). */
   async priceCheck(text: string, game: Game = 'poe1'): Promise<PriceCheckResult> {
-    if (game === 'poe2') {
-      return {
-        ok: false,
-        name: 'Path of Exile 2',
-        frameType: 0,
-        quantity: 1,
-        divineChaos: 0,
-        message: 'Price check for Path of Exile 2 is coming in the next updates.'
-      }
-    }
-    const league = this.settings.league
+    const league = this.league(game)
     if (!league) {
-      return { ok: false, name: 'No league selected', frameType: 0, quantity: 1, divineChaos: 0, message: "Open Exile's Companion and pick your league first." }
+      return { ok: false, name: 'No league selected', frameType: 0, quantity: 1, divineChaos: 0, message: `Open Exile's Companion and pick your ${game === 'poe2' ? 'Path of Exile 2 ' : ''}league first.` }
     }
-    const cache = await this.checkIndex(league)
-    return checkPrice(text, cache.index, { ...DEFAULT_PRICING, priceBaseTypes: this.settings.priceBaseTypes }, cache)
+    const cache = await this.checkIndex(game, league)
+    const opts = game === 'poe2' ? POE2_PRICING : { ...DEFAULT_PRICING, priceBaseTypes: this.settings.priceBaseTypes }
+    return checkPrice(text, cache.index, opts, cache, game)
+  }
+
+  /** Lista de preços do PoE 2 (tela do PoE 2). Usa o mesmo índice do price check. */
+  async priceList(): Promise<PriceList | null> {
+    const league = this.settings.league2
+    if (!league) return null
+    const { index, updatedAt } = await this.checkIndex('poe2', league)
+    return {
+      league,
+      updatedAt,
+      divine: index.divineChaos,
+      chaos: index.exchange.get('chaos orb')?.chaos ?? 0,
+      rows: priceRows(index)
+    }
   }
 
   /**
@@ -347,62 +369,71 @@ export class Controller {
   warmPriceCheck(): boolean {
     const s = this.settings
     if (!s.hotkeysEnabled || !s.priceCheckKey) return false
-    if (s.league) this.checkIndex(s.league).catch((err: Error) => void this.p.logError('prices', err.message))
+    const league = this.league()
+    if (league) this.checkIndex(s.game, league).catch((err: Error) => void this.p.logError('prices', err.message))
     return true
   }
 
-  private checkIndex(league: string): Promise<NonNullable<Controller['checkCache']>> {
-    const cached = this.checkCache
-    if (cached && cached.league === league) return Promise.resolve(cached)
-    if (this.checkLoading?.league !== league) {
-      const promise = this.buildCheckIndex(league)
-        .then((c) => {
-          if (this.settings.league === league) this.checkCache = c
-          return c
-        })
-        .finally(() => {
-          if (this.checkLoading?.promise === promise) this.checkLoading = null
-        })
-      this.checkLoading = { league, promise }
-    }
-    return this.checkLoading!.promise
+  private checkIndex(game: Game, league: string): Promise<CheckCache> {
+    const cached = this.checkCache.get(game)
+    if (cached?.league === league) return Promise.resolve(cached)
+    const loading = this.checkLoading.get(game)
+    if (loading?.league === league) return loading.promise
+    const promise = this.buildCheckIndex(game, league)
+      .then((c) => {
+        if (this.league(game) === league) this.checkCache.set(game, c)
+        return c
+      })
+      .finally(() => {
+        if (this.checkLoading.get(game)?.promise === promise) this.checkLoading.delete(game)
+      })
+    this.checkLoading.set(game, { league, promise })
+    return promise
   }
 
   /** Índice a partir do cache em disco; a rede só é esperada se não houver cache nenhum. */
-  private async buildCheckIndex(league: string): Promise<NonNullable<Controller['checkCache']>> {
-    const status = await this.p.ninjaStatus(league)
-    const cats = status.categories > 0 ? await this.p.ninjaPrices(league) : null
+  private async buildCheckIndex(game: Game, league: string): Promise<CheckCache> {
+    const status = await this.p.ninjaStatus(league, game)
+    const cats = status.categories > 0 ? await this.p.ninjaPrices(league, game) : null
     const index = cats ? PriceIndex.fromCompact(cats) : null
     if (!index?.size) {
-      const fresh = await this.ensurePrices(league)
+      const fresh = await this.ensurePrices(league, game)
       return { league, ...fresh }
     }
-    if (this.pricesStale(status)) void this.refreshCheckPrices(league)
+    if (this.pricesStale(status)) void this.refreshCheckPrices(game, league)
     return { league, updatedAt: status.updatedAt, index }
   }
 
   /** Atualiza o cache do poe.ninja em segundo plano e troca o índice do price check. */
-  private async refreshCheckPrices(league: string): Promise<void> {
-    if (this.checkRefreshing) return
-    this.checkRefreshing = true
+  private async refreshCheckPrices(game: Game, league: string): Promise<void> {
+    if (this.checkRefreshing.has(game)) return
+    this.checkRefreshing.add(game)
     try {
-      const status = await this.p.ninjaRefresh(league, false)
-      await this.swapCheckIndex(league, status.updatedAt)
+      const status = await this.p.ninjaRefresh(league, false, game)
+      await this.swapCheckIndex(game, league, status.updatedAt)
+      // A tela do PoE 2 pode ter ficado sem preços (rede fora ao abrir): agora há o que mostrar.
+      if (game === 'poe2' && !this.checkCache.has(game) && this.league(game) === league) {
+        await this.checkIndex(game, league)
+        this.events.prices?.(game)
+      }
     } catch (err) {
       void this.p.logError('prices', (err as Error).message)
     } finally {
-      this.checkRefreshing = false
+      this.checkRefreshing.delete(game)
     }
   }
 
-  private async swapCheckIndex(league: string, updatedAt: number | null, index?: PriceIndex): Promise<void> {
-    const cur = this.checkCache
+  private async swapCheckIndex(game: Game, league: string, updatedAt: number | null, index?: PriceIndex): Promise<void> {
+    const cur = this.checkCache.get(game)
     if (!cur || cur.league !== league || cur.updatedAt === updatedAt) return
     if (!index) {
-      const cats = await this.p.ninjaPrices(league)
+      const cats = await this.p.ninjaPrices(league, game)
       index = cats ? PriceIndex.fromCompact(cats) : undefined
     }
-    if (index?.size && this.checkCache === cur) this.checkCache = { league, updatedAt, index }
+    if (index?.size && this.checkCache.get(game) === cur) {
+      this.checkCache.set(game, { league, updatedAt, index })
+      this.events.prices?.(game)
+    }
   }
 
   /* ---------- snapshots ---------- */
@@ -471,7 +502,7 @@ export class Controller {
 
     const { index, updatedAt } = await this.ensurePrices(league)
     // O snapshot pode ter trazido preços novos: o price check passa a usar o mesmo índice.
-    void this.swapCheckIndex(league, updatedAt, index)
+    void this.swapCheckIndex('poe1', league, updatedAt, index)
 
     // No modo sessão o backend acessa as abas pela posição, que muda se você reordenar no jogo:
     // relista a cada snapshot (1 requisição) para não ler a aba errada.
@@ -557,7 +588,8 @@ export class Controller {
   /**
    * Dois relógios: atualização do cache de preços (requisições condicionais; quase sempre
    * respostas 304 vazias), com sessão ativa ou com o price check ligado (que não precisa da
-   * sessão da GGG), e snapshot automático, só com sessão ativa.
+   * sessão da GGG) ou no PoE 2 (a tela dele é a lista de preços), e snapshot automático, só com
+   * sessão ativa. Só o jogo ativo é atualizado.
    */
   private schedule(): void {
     if (this.snapshotTimer) clearInterval(this.snapshotTimer)
@@ -568,9 +600,10 @@ export class Controller {
     this.priceTimer = setInterval(
       () => {
         const s = this.settings
-        const wanted = this.active() || (s.hotkeysEnabled && !!s.priceCheckKey)
-        if (!wanted || !s.league || this.running || s.game === 'poe2') return
-        void this.refreshCheckPrices(s.league)
+        const league = this.league()
+        const wanted = s.game === 'poe2' || this.active() || (s.hotkeysEnabled && !!s.priceCheckKey)
+        if (!wanted || !league || this.running) return
+        void this.refreshCheckPrices(s.game, league)
       },
       Math.max(15, this.settings.priceRefreshMinutes) * 60_000
     )

@@ -78,10 +78,12 @@ describe('price check sem esperar a rede', () => {
 describe('PoE 1 e PoE 2', () => {
   function setup() {
     const f = fakePlatform({ hasCache: true })
+    const ninjaPrices = vi.fn(async (_league: string, game?: string) => prices(game === 'poe2' ? 60 : 200))
     const ninjaLeagues = vi.fn(async (game?: string) => (game === 'poe2' ? ['Conquerors of Wraeclast', 'Standard'] : ['Covens', 'Standard']))
-    const p = { ...f.p, ninjaLeagues } as unknown as Platform
-    const c = new Controller(p, { progress: () => undefined, snapshot: () => undefined })
-    return { c, f, ninjaLeagues }
+    const p = { ...f.p, ninjaLeagues, ninjaPrices } as unknown as Platform
+    const updated = vi.fn()
+    const c = new Controller(p, { progress: () => undefined, snapshot: () => undefined, prices: updated })
+    return { c, f, ninjaLeagues, ninjaPrices, updated }
   }
 
   it('cada jogo tem a sua liga e a sua lista de ligas', async () => {
@@ -101,16 +103,38 @@ describe('PoE 1 e PoE 2', () => {
     expect(c.league('poe2')).toBe('Standard')
   })
 
-  it('item copiado no PoE 2 nunca recebe preço do PoE 1', async () => {
-    const { c } = setup()
+  it('cada item recebe o preço do jogo de onde foi copiado', async () => {
+    const { c, ninjaPrices } = setup()
     await c.init()
-    const r = await c.priceCheck(DIVINE_TEXT, 'poe2')
-    expect(r.ok).toBe(false)
-    expect(r.unitChaos).toBeUndefined()
-    expect(r.message).toMatch(/Path of Exile 2/)
-    // Mesmo com o PoE 2 ativo, um item do PoE 1 continua com preço.
+    // Sem liga do PoE 2 não há preço (e o do PoE 1 nunca é usado no lugar).
+    const none = await c.priceCheck(DIVINE_TEXT, 'poe2')
+    expect(none.unitChaos).toBeUndefined()
+    expect(none.message).toMatch(/Path of Exile 2 league/)
     await c.selectGame('poe2')
-    expect((await c.priceCheck(DIVINE_TEXT, 'poe1')).unitChaos).toBe(200)
+    // A mesma liga nos dois jogos: os preços não se misturam.
+    await c.selectLeague('Covens')
+    expect(await c.priceCheck(DIVINE_TEXT, 'poe2')).toMatchObject({ unitChaos: 60, unit: 'ex' })
+    const one = await c.priceCheck(DIVINE_TEXT, 'poe1')
+    expect(one.unitChaos).toBe(200)
+    expect(one.unit).toBeUndefined()
+    expect(ninjaPrices).toHaveBeenCalledWith('Covens', 'poe2')
+    expect(ninjaPrices).toHaveBeenCalledWith('Covens', 'poe1')
+  })
+
+  it('a lista de preços do PoE 2 avisa quando chegam preços novos', async () => {
+    const { c, f, updated } = setup()
+    await c.init()
+    expect(await c.priceList()).toBeNull()
+    await c.selectGame('poe2')
+    await c.selectLeague('Standard')
+    const list = await c.priceList()
+    expect(list).toMatchObject({ league: 'Standard', divine: 60 })
+    expect(list?.rows.map((r) => r.name)).toEqual(['Divine Orb'])
+    expect(updated).not.toHaveBeenCalled()
+    f.finish()
+    await tick()
+    await tick()
+    expect(updated).toHaveBeenCalledWith('poe2')
   })
 
   it('rejeita jogo inválido', async () => {

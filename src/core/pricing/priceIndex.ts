@@ -2,7 +2,8 @@ import { fromCompact, type CompactPrices, type ItemLine, type PriceIndexInput } 
 
 export type { PriceIndexInput }
 
-/** Uma entrada de preço normalizada, independente da categoria de origem. */
+/** Uma entrada de preço normalizada, independente da categoria de origem.
+ *  `chaos` é o valor na moeda base do jogo: chaos no PoE 1, exalted no PoE 2. */
 export interface PriceEntry {
   name: string
   chaos: number
@@ -35,7 +36,16 @@ const UNIQUE_TYPES = new Set([
   'UniqueRelic',
   'UniqueMap',
   'ForbiddenJewel',
-  'ShrineBelt'
+  'ShrineBelt',
+  // PoE 2
+  'UniqueWeapons',
+  'UniqueArmours',
+  'UniqueAccessories',
+  'UniqueFlasks',
+  'UniqueCharms',
+  'UniqueJewels',
+  'UniqueSanctumRelics',
+  'UniqueTablets'
 ])
 
 const MAP_TYPES = new Set(['Map', 'BlightedMap', 'BlightRavagedMap'])
@@ -68,6 +78,13 @@ function push<K>(map: Map<K, PriceEntry[]>, key: K, entry: PriceEntry): void {
   else map.set(key, [entry])
 }
 
+const CDN = 'https://web.poecdn.com'
+
+/** O cache guarda só o caminho dos ícones da GGG; os do poe.ninja vêm com o endereço inteiro. */
+function cdn(image: string | undefined): string | undefined {
+  return image ? (image.startsWith('http') ? image : CDN + image) : undefined
+}
+
 function fromLine(line: ItemLine, category: string): PriceEntry {
   return {
     name: line.name,
@@ -83,18 +100,17 @@ function fromLine(line: ItemLine, category: string): PriceEntry {
     level: line.levelRequired,
     itemClass: line.itemClass,
     detailsId: line.detailsId,
-    icon: line.icon,
+    icon: cdn(line.icon),
     mutated: line.mutated?.map(normMod)
   }
 }
-
-const CDN = 'https://web.poecdn.com'
 
 /**
  * Índice de preços montado a partir de todas as categorias do poe.ninja.
  * As chaves são sempre normalizadas com norm().
  */
 export class PriceIndex {
+  /** Valor do divine na moeda base (chaos no PoE 1, exalted no PoE 2). */
   divineChaos = 0
   readonly exchange = new Map<string, PriceEntry>()
   readonly currencyFallback = new Map<string, PriceEntry>()
@@ -131,7 +147,7 @@ export class PriceIndex {
           listings: Number.POSITIVE_INFINITY,
           tradedPerDay: volume > 0 ? volume / line.primaryValue : undefined,
           detailsId: m.detailsId,
-          icon: m.image ? (m.image.startsWith('http') ? m.image : CDN + m.image) : undefined
+          icon: cdn(m.image)
         }
         const key = norm(m.name)
         const prev = idx.exchange.get(key)

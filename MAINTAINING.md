@@ -127,13 +127,18 @@ The cache (`src-tauri/src/ninja.rs`) is refreshed on a schedule by the controlle
 
 ## Path of Exile 2
 
-Being ported in phases (0.9.0 is phase 1: detection and leagues; prices, price check and trade come next).
+Being ported in phases: 0.9.0 brought detection and leagues, 0.10.0 brings poe.ninja prices (price list and Alt+D). Trade search comes next.
 
-- **What exists for PoE 2**: poe.ninja documents PoE 2 economy endpoints (`/poe2/api/economy/leagues`, exchange overview, stash item overview for uniques; reference currency is the Exalted Orb, see https://poe.ninja/docs/api). The trade site has `/api/trade2/{search,fetch,exchange}` and `/api/trade2/data/{leagues,stats,items}`. Exiled Exchange 2 (MIT, fork of Awakened) has the PoE 2 parser, filters and data.
-- **What doesn't**: GGG's account stash API is labelled "PoE1 only" (realm `xbox`/`sony` only), as are public and guild stashes. The legacy `get-stash-items` endpoint with `realm=poe2` is undocumented and untested. So stash value, drop siren and history are PoE 1 only, and auto snapshots and the price refresh clock pause while PoE 2 is the active game.
+- **What exists for PoE 2**: poe.ninja documents PoE 2 economy endpoints (`/poe2/api/economy/leagues`, exchange overview, stash item overview for uniques and tablets, see https://poe.ninja/docs/api). The trade site has `/api/trade2/{search,fetch,exchange}` and `/api/trade2/data/{leagues,stats,items}`. Exiled Exchange 2 (MIT, fork of Awakened) has the PoE 2 parser, filters and data.
+- **What doesn't**: GGG's account stash API is labelled "PoE1 only" (realm `xbox`/`sony` only), as are public and guild stashes. The legacy `get-stash-items` endpoint with `realm=poe2` is undocumented and untested. So stash value, drop siren and history are PoE 1 only, and auto snapshots pause while PoE 2 is the active game.
+- **Prices** (`compact2` in `src-tauri/src/ninja.rs`): 15 exchange and 9 item categories, cached in `prices/poe2-<league>.json.gz` (both games have a "Standard" league). Only the active game is refreshed, and categories younger than 30 min are skipped, since poe.ninja updates PoE 2 about hourly.
+  - **Unit:** the app's base unit is the Exalted Orb. The responses' reference currency is whatever `core.primary` says (the Divine Orb in December 2026), and `core.rates` (units per 1 primary) differ between categories, so each response is converted with its own rates. A response without an exalted rate counts as a failed category and the previous data stays.
+  - **Reuse:** the compact format and `PriceIndex` are the same as PoE 1, so fields called `chaos`/`unitChaos`/`divineChaos` hold **exalted** for PoE 2. `PriceCheckResult.unit` (`'ex'`) tells the UI which one it is.
+  - **Matching** (`src/core/pricing/priceItem2.ts`): exchange by exact name; uniques by name and base (the same unique exists on several bases at different prices); unidentified uniques list every unique on the base; tablets by base and rarity.
+  - **Confidence:** PoE 2 volumes come in sixths of a unit, so they look like an average, but the period isn't documented. Less than 1 unit traded means low confidence (`POE2_PRICING`), against 5 in PoE 1. Items keep the 10 listings rule.
 - **Detection** (`src-tauri/src/game.rs`): both games use `POEWindowClass` and the same exe names. A thread checks every 2 s with `FindWindowExW` (the foreground game window first) and tells PoE 2 by the window title "Path of Exile 2" or an exe path under `\Path of Exile 2\` (`classify`, tested). On a change it emits `game-detected`; `game_last_seen` covers a game that was already open before the webview listened. The price check event carries the game of the window the item was copied from, so a PoE 2 item never gets PoE 1 prices even if the active game is wrong.
 - **Settings**: `game` (active game, switched automatically or with the PoE 1 / PoE 2 buttons in the title bar), `league` (PoE 1) and `league2` (PoE 2). `Controller.league(game)` picks the right one; `listLeagues` uses poe.ninja's PoE 2 leagues in PoE 2 mode (no sign-in needed).
-- **UI**: in PoE 2 mode the main window shows `Poe2Home` (league picker and what works); the stash dashboard stays on PoE 1.
+- **UI**: in PoE 2 mode the main window shows `Poe2Home` (league picker and the searchable price list); the stash dashboard stays on PoE 1. To try it without the game: `/dev/app.html?game=poe2`, `/dev/pricecheck.html?item=poe2` and `?item=poe2unid`.
 - **Starting with the game**: the "PoE tools" scheduled task (`C:\Program Files\PoEWatcher\watch.ps1`, not part of this repo) starts the app for both games and ExileApi only for PoE 1.
 
 ## Name change (Stash Ledger → Exile's Companion, 0.7.0)
@@ -155,7 +160,7 @@ The app is meant to look like part of the game, with original art only (no GGG f
 
 - **Sign-in**: PKCE S256 with 32 bytes of entropy; random `state` compared in constant time; redirect server bound to `127.0.0.1`, closed right after the callback or after 5 min; sign-in happens in the system browser (RFC 8252), not a webview.
 - **Secrets**: POESESSID and OAuth tokens live in the Windows Credential Manager (the `keyring` crate); the WebView never sees them.
-- **WebView**: strict CSP from `tauri.conf.json`; images only from `web.poecdn.com` and `poe.ninja`; the only capabilities granted are core events, the updater and restart (the alert overlay only gets core events).
+- **WebView**: strict CSP from `tauri.conf.json`; images only from `web.poecdn.com`, `poe.ninja` and `assets.poe.ninja`; the only capabilities granted are core events, the updater and restart (the alert overlay only gets core events).
 - **Commands**: store names, tab IDs, league names, settings and external links are validated in Rust; external links only open for an allow-list of domains.
 - **Updates**: signed (see above). The installer itself isn't code-signed.
 - **Error log** (`%APPDATA%\Exile's Companion\exiles-companion.log`): messages and item fields only, never cookies or tokens.
@@ -194,4 +199,4 @@ scripts/setup-wsl.sh    development environment setup
 - Matching for viscera, scrying orbs and imbued gems (recent mechanics) is based on poe.ninja's format and hasn't been checked against real API items.
 - POESESSID mode: the legacy endpoint returns the Unique Collection tab as `{"items": [], "uniqueLayout": {}}` even when it has items (confirmed with a real stash), so the UI marks it "not readable". Delve and Delirium tabs work (the response includes `delveLayout`/`deliriumLayout`). Map tabs are untested. The official API (OAuth) handles unique and map tabs through sub-tabs, which `stash_items` already supports. Empty tabs are logged as `tab-empty` with the response shape (field names and sizes only).
 - Upgrading from the Electron version (0.2.x): `store::cleanup_legacy` didn't fully remove the old Chromium cache folders from `%APPDATA%\Exile's Companion` on Windows (no error was logged; the same folders delete fine from PowerShell). At most ~8 MB of dead cache stays behind; it's safe to delete.
-- Not implemented yet: character inventories (`account:characters` scope), Path of Exile 2, CSV export.
+- Not implemented yet: character inventories (`account:characters` scope), Path of Exile 2 trade search and stash, CSV export.

@@ -15,6 +15,7 @@ mod secrets;
 mod store;
 mod trade;
 
+use game::Game;
 use ggg::{GggError, LegacyCreds, TabInfo};
 use ratelimit::{now_ms, Limiter};
 use serde::{Deserialize, Serialize};
@@ -448,18 +449,19 @@ async fn stash_items(app: AppHandle, state: State<'_, AppState>, league: String,
 
 #[tauri::command]
 async fn ninja_leagues(state: State<'_, AppState>, game: Option<String>) -> Result<Vec<String>, String> {
-    ninja::leagues(&state.http, &state.ninja_base(), &state.ninja_ua(), game.as_deref().unwrap_or("poe1")).await
+    ninja::leagues(&state.http, &state.ninja_base(), &state.ninja_ua(), Game::parse(game.as_deref())).await
 }
 
 #[tauri::command]
-fn ninja_status(state: State<'_, AppState>, league: String) -> ninja::Status {
-    ninja::status_of(&ninja::load(&state.data_dir, &league))
+fn ninja_status(state: State<'_, AppState>, league: String, game: Option<String>) -> ninja::Status {
+    ninja::status_of(&ninja::load(&state.data_dir, Game::parse(game.as_deref()), &league))
 }
 
 #[tauri::command]
-async fn ninja_refresh(app: AppHandle, state: State<'_, AppState>, league: String, force: bool) -> Result<ninja::Status, String> {
+async fn ninja_refresh(app: AppHandle, state: State<'_, AppState>, league: String, force: bool, game: Option<String>) -> Result<ninja::Status, String> {
+    let game = Game::parse(game.as_deref());
     let _guard = state.ninja_lock.lock().await;
-    let status = ninja::refresh(&app, &state.http, &state.data_dir, &state.ninja_base(), &state.ninja_ua(), &league, force).await?;
+    let status = ninja::refresh(&app, &state.http, &state.data_dir, &state.ninja_base(), &state.ninja_ua(), game, &league, force).await?;
     if !status.failed.is_empty() {
         state.log("prices", &format!("{} categories failed", status.failed.len()), Some(&json!(status.failed)));
     }
@@ -467,8 +469,8 @@ async fn ninja_refresh(app: AppHandle, state: State<'_, AppState>, league: Strin
 }
 
 #[tauri::command]
-fn ninja_prices(state: State<'_, AppState>, league: String) -> Option<Value> {
-    ninja::prices(&state.data_dir, &league)
+fn ninja_prices(state: State<'_, AppState>, league: String, game: Option<String>) -> Option<Value> {
+    ninja::prices(&state.data_dir, Game::parse(game.as_deref()), &league)
 }
 
 /* ---------- overlay de alerta (sirene) ---------- */

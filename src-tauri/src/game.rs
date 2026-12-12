@@ -18,6 +18,11 @@ pub enum Game {
 }
 
 impl Game {
+    /// Jogo pedido pela interface; qualquer coisa que não seja "poe2" é o PoE 1.
+    pub fn parse(s: Option<&str>) -> Game {
+        if s == Some("poe2") { Game::Poe2 } else { Game::Poe1 }
+    }
+
     pub fn as_str(self) -> &'static str {
         match self {
             Game::Poe1 => "poe1",

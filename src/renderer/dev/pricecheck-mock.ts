@@ -95,6 +95,33 @@ const ITEMS: Record<string, PriceCheckPayload> = {
     game: 'poe1',
     text: lines('Item Class: Stackable Currency', 'Rarity: Currency', 'Divine Orb', '--------', 'Stack Size: 7/20'),
     ninja: { ok: true, name: 'Divine Orb', frameType: 5, quantity: 7, divineChaos: 150, unitChaos: 150, totalChaos: 1050, category: 'Currency', confidence: 'high' }
+  },
+  poe2: {
+    league: 'Conquerors of Wraeclast',
+    game: 'poe2',
+    text: lines('Item Class: Stackable Currency', 'Rarity: Currency', 'Chaos Orb', '--------', 'Stack Size: 7/20'),
+    ninja: { ok: true, unit: 'ex', name: 'Chaos Orb', frameType: 5, quantity: 7, divineChaos: 63.67, unitChaos: 3.94, totalChaos: 27.58, category: 'Currency', confidence: 'high', pricesUpdatedAt: Date.now() - 600_000 }
+  },
+  poe2unid: {
+    league: 'Conquerors of Wraeclast',
+    game: 'poe2',
+    text: lines('Item Class: Foci', 'Rarity: Unique', 'Crystal Focus', '--------', 'Item Level: 81', '--------', 'Unidentified'),
+    ninja: {
+      ok: true,
+      unit: 'ex',
+      name: 'Crystal Focus',
+      frameType: 3,
+      quantity: 1,
+      divineChaos: 63.67,
+      unitChaos: 1.2,
+      totalChaos: 1.2,
+      approximate: true,
+      candidates: [
+        { name: 'Serpent\'s Lesson', chaos: 120, confidence: 'high' },
+        { name: 'The Eternal Spark', chaos: 1.2, confidence: 'high' }
+      ],
+      message: 'Unidentified: one of 2 uniques on this base.'
+    }
   }
 }
 

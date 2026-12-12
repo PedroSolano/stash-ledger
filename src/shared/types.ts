@@ -186,6 +186,8 @@ export interface PriceCheckResult {
   approximate?: boolean
   detail?: string
   icon?: string
+  /** Moeda dos valores "…Chaos" acima: chaos no PoE 1 (padrão), exalted no PoE 2. */
+  unit?: PriceUnit
   /** Explicação quando não há preço. */
   message?: string
   /** Único não identificado: os únicos possíveis dessa base, do mais caro ao mais barato. */
@@ -205,6 +207,33 @@ export interface PriceCheckPayload {
 }
 
 export type Game = 'poe1' | 'poe2'
+
+/** Moeda base dos preços de cada jogo. */
+export type PriceUnit = 'c' | 'ex'
+
+/** Uma linha da lista de preços do PoE 2. */
+export interface PriceRow {
+  key: string
+  name: string
+  detail?: string
+  category: string
+  /** Em exalted. */
+  value: number
+  confidence: Confidence
+  frameType: number
+  icon?: string
+}
+
+/** Lista de preços do PoE 2 (poe.ninja). */
+export interface PriceList {
+  league: string
+  updatedAt: number | null
+  /** Exalted por divine (0 = desconhecido). */
+  divine: number
+  /** Exalted por chaos (0 = desconhecido). */
+  chaos: number
+  rows: PriceRow[]
+}
 
 export interface WindowVisibility {
   visible: boolean
@@ -300,6 +329,10 @@ export interface StashLedgerApi {
   onGame(cb: (state: AppState) => void): () => void
   selectTabs(league: string, tabIds: string[]): Promise<AppState>
   refreshPrices(force: boolean): Promise<PriceStatus>
+  /** Preços do PoE 2 na liga escolhida (null: nenhuma liga ainda). */
+  getPriceList(): Promise<PriceList | null>
+  /** Chegaram preços novos do poe.ninja para este jogo. */
+  onPrices(cb: (game: Game) => void): () => void
   takeSnapshot(): Promise<SnapshotDetail>
   getSnapshots(league: string): Promise<SnapshotSummary[]>
   getLatest(league: string): Promise<SnapshotDetail | null>
