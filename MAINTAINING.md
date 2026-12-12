@@ -125,6 +125,17 @@ The cache (`src-tauri/src/ninja.rs`) is refreshed on a schedule by the controlle
 - **Updating the data each league**: `bash scripts/update-trade-data.sh` pulls Awakened, copies the data files and lists upstream changes to the ported code for a manual merge.
 - **Trying the windows without the game**: `npm run dev:web`, then `http://127.0.0.1:5173/dev/pricecheck.html?item=ring` (or `unid`, `divine`) for the price check and `http://127.0.0.1:5173/dev/app.html` for the main window with a sample session and snapshot. `src/renderer/dev/` mocks the Tauri bridge and the trade responses; not part of the build.
 
+## Path of Exile 2
+
+Being ported in phases (0.9.0 is phase 1: detection and leagues; prices, price check and trade come next).
+
+- **What exists for PoE 2**: poe.ninja documents PoE 2 economy endpoints (`/poe2/api/economy/leagues`, exchange overview, stash item overview for uniques; reference currency is the Exalted Orb, see https://poe.ninja/docs/api). The trade site has `/api/trade2/{search,fetch,exchange}` and `/api/trade2/data/{leagues,stats,items}`. Exiled Exchange 2 (MIT, fork of Awakened) has the PoE 2 parser, filters and data.
+- **What doesn't**: GGG's account stash API is labelled "PoE1 only" (realm `xbox`/`sony` only), as are public and guild stashes. The legacy `get-stash-items` endpoint with `realm=poe2` is undocumented and untested. So stash value, drop siren and history are PoE 1 only, and auto snapshots and the price refresh clock pause while PoE 2 is the active game.
+- **Detection** (`src-tauri/src/game.rs`): both games use `POEWindowClass` and the same exe names. A thread checks every 2 s with `FindWindowExW` (the foreground game window first) and tells PoE 2 by the window title "Path of Exile 2" or an exe path under `\Path of Exile 2\` (`classify`, tested). On a change it emits `game-detected`; `game_last_seen` covers a game that was already open before the webview listened. The price check event carries the game of the window the item was copied from, so a PoE 2 item never gets PoE 1 prices even if the active game is wrong.
+- **Settings**: `game` (active game, switched automatically or with the PoE 1 / PoE 2 buttons in the title bar), `league` (PoE 1) and `league2` (PoE 2). `Controller.league(game)` picks the right one; `listLeagues` uses poe.ninja's PoE 2 leagues in PoE 2 mode (no sign-in needed).
+- **UI**: in PoE 2 mode the main window shows `Poe2Home` (league picker and what works); the stash dashboard stays on PoE 1.
+- **Starting with the game**: the "PoE tools" scheduled task (`C:\Program Files\PoEWatcher\watch.ps1`, not part of this repo) starts the app for both games and ExileApi only for PoE 1.
+
 ## Name change (Stash Ledger → Exile's Companion, 0.7.0)
 
 The installer names the install folder and its registry keys after `productName`, so updating from a "Stash Ledger" build installs into `%LOCALAPPDATA%\Exiles Companion` and leaves the old folder. The technical `productName` is "Exiles Companion" without the apostrophe, because makensis fails on a single quote in the product name (macro `IsShortcutTarget`); everything the user sees says "Exile's Companion". `src-tauri/src/migrate.rs` handles it on first run: it renames `%APPDATA%\Stash Ledger` to `%APPDATA%\Exile's Companion` (if the rename fails or both folders exist, it merges them: snapshot histories combined by id, newest file wins otherwise, and the old folder is kept as `Stash Ledger.migrated`; on 0.7.1 a user ended up with the history split between both folders) and runs the old `uninstall.exe /S` (silent mode never deletes app data, and it only closes `stash-ledger.exe` by its own path; the new binary is `exiles-companion.exe` via `mainBinaryName`). Kept on purpose: the identifier `app.stashledger.desktop` (WebView data, single instance), the keyring service `stash-ledger` (saved session), the repository name (updater endpoint) and internal code names.
@@ -154,6 +165,7 @@ The app is meant to look like part of the game, with original art only (no GGG f
 ```
 src-tauri/
   src/lib.rs            commands, app state, startup, tray
+  src/game.rs           which Path of Exile is open (PoE 1 or PoE 2)
   src/hotkeys.rs        in-game hotkeys: keyboard hook, chat commands, clipboard
   src/mainwin.rs        main window as an overlay over the game, hide to tray
   src/pricewin.rs       price check window next to the cursor

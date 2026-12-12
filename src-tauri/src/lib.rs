@@ -1,6 +1,7 @@
 //! Backend do Exile's Companion (antigo Stash Ledger): rede, segredos, arquivos e limites. A interface (TypeScript) roda o
 //! motor de preços e só chama os comandos abaixo; cookies e tokens nunca saem deste processo.
 
+mod game;
 mod ggg;
 mod hotkeys;
 mod logfile;
@@ -446,8 +447,8 @@ async fn stash_items(app: AppHandle, state: State<'_, AppState>, league: String,
 /* ---------- comandos: preços ---------- */
 
 #[tauri::command]
-async fn ninja_leagues(state: State<'_, AppState>) -> Result<Vec<String>, String> {
-    ninja::leagues(&state.http, &state.ninja_base(), &state.ninja_ua()).await
+async fn ninja_leagues(state: State<'_, AppState>, game: Option<String>) -> Result<Vec<String>, String> {
+    ninja::leagues(&state.http, &state.ninja_base(), &state.ninja_ua(), game.as_deref().unwrap_or("poe1")).await
 }
 
 #[tauri::command]
@@ -596,6 +597,12 @@ async fn trade_exchange(state: State<'_, AppState>, league: String, body: Value)
 
 /* ---------- atalhos, janela e bandeja ---------- */
 
+/// Último Path of Exile visto aberto desde que o app abriu ("poe1", "poe2" ou null).
+#[tauri::command]
+fn game_last_seen() -> Option<&'static str> {
+    game::last_seen().map(|g| g.as_str())
+}
+
 #[tauri::command]
 fn hotkeys_configure(cfg: hotkeys::HotkeyConfig) -> usize {
     hotkeys::configure(&cfg)
@@ -740,6 +747,7 @@ pub fn run() {
                 mainwin::show_normal(app.handle());
             }
             migrate::remove_old_install();
+            game::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|w, e| {
@@ -790,6 +798,7 @@ pub fn run() {
             overlay_done,
             hotkeys_configure,
             hotkeys_pause,
+            game_last_seen,
             main_hide,
             app_quit,
             pricewin::pricecheck_show,

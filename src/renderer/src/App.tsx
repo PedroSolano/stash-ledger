@@ -9,6 +9,7 @@ import type {
   WindowVisibility
 } from '../../shared/types'
 import { Dashboard } from './components/Dashboard'
+import { Poe2Home } from './components/Poe2Home'
 import { SettingsModal } from './components/SettingsModal'
 import { TabPicker } from './components/TabPicker'
 import { TitleBar } from './components/TitleBar'
@@ -64,6 +65,8 @@ export function App() {
     api.getUpdate().then(setUpdate).catch(() => undefined)
     const offU = api.onUpdate(setUpdate)
     const offV = api.onVisibility(setVis)
+    // O outro jogo abriu: o app passa para ele.
+    const offG = api.onGame(setState)
     // O app pode ter começado só na bandeja (--hidden, iniciado junto com o jogo).
     api.getVisibility().then(setVis).catch(() => undefined)
     const timer = setInterval(() => setTick((t) => t + 1), 30_000)
@@ -72,6 +75,7 @@ export function App() {
       offS()
       offU()
       offV()
+      offG()
       clearInterval(timer)
     }
   }, [])
@@ -86,25 +90,29 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [vis.overlay, modal])
 
+  const game = state?.settings.game ?? 'poe1'
   const session = !!state && (state.demo || state.auth.loggedIn)
+  // Liga do PoE 1 (stash e snapshots); a do PoE 2 fica em settings.league2.
   const league = state?.settings.league ?? null
   // Mesma chave usada pelo processo principal (controller.selectionKey).
   const selPrefix = state?.demo ? 'demo:' : state?.auth.method === 'session' ? 'session:' : ''
   const selKey = state && league ? `${selPrefix}${league}` : ''
   const selected = state && selKey ? (state.settings.selectedTabs[selKey] ?? []) : []
 
-  // Ligas disponíveis ao entrar na sessão.
+  // Ligas disponíveis ao entrar na sessão (PoE 1) ou ao passar para o PoE 2 (não precisa de sessão).
   useEffect(() => {
-    if (!session) return
+    if (game === 'poe1' && !session) return
+    setLeagues([])
     api
       .listLeagues()
       .then(async (ls) => {
         setLeagues(ls)
-        if (ls.length && (!league || !ls.includes(league))) setState(await api.selectLeague(ls[0]))
+        const cur = game === 'poe2' ? state?.settings.league2 : league
+        if (ls.length && (!cur || !ls.includes(cur))) setState(await api.selectLeague(ls[0]))
       })
       .catch(fail)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [session, state?.demo])
+  }, [session, state?.demo, game])
 
   // Histórico e último snapshot da liga escolhida.
   useEffect(() => {
@@ -119,11 +127,11 @@ export function App() {
 
   // Primeira vez numa liga sem abas escolhidas: abre o seletor.
   useEffect(() => {
-    if (session && league && !selected.length && !autoOpened.current) {
+    if (game === 'poe1' && session && league && !selected.length && !autoOpened.current) {
       autoOpened.current = true
       setModal('tabs')
     }
-  }, [session, league, selected.length])
+  }, [game, session, league, selected.length])
 
   const run = useCallback(async (kind: 'login' | 'session' | 'demo' | 'snapshot', fn: () => Promise<void>): Promise<boolean> => {
     setBusy(kind)
@@ -164,7 +172,7 @@ export function App() {
           onClose={() => setModal(null)}
           onSave={saveSettings}
           onClearHistory={
-            session && league
+            game === 'poe1' && session && league
               ? async () => {
                   await api.clearHistory(league)
                   setHistory([])
@@ -193,10 +201,38 @@ export function App() {
   const banner = <UpdateBanner update={update} busy={busy === 'snapshot'} hidden={!vis.visible} />
   const shell = (body: ReactNode) => (
     <div className="shell">
-      <TitleBar overlayKey={state.settings.hotkeysEnabled ? state.settings.overlayKey : ''} />
+      <TitleBar
+        overlayKey={state.settings.hotkeysEnabled ? state.settings.overlayKey : ''}
+        game={game}
+        onGame={(g) => void api.selectGame(g).then(setState).catch(fail)}
+      />
       <div className="shell-body">{body}</div>
     </div>
   )
+
+  if (game === 'poe2') {
+    return shell(
+      <>
+        {banner}
+        {error && (
+          <div className="banner" role="alert">
+            <span>{error}</span>
+            <span className="spacer" />
+            <button className="btn ghost" onClick={() => setError(null)}>
+              Dismiss
+            </button>
+          </div>
+        )}
+        <Poe2Home
+          state={state}
+          leagues={leagues}
+          onLeague={(l) => void api.selectLeague(l).then(setState).catch(fail)}
+          onSettings={() => setModal('settings')}
+        />
+        {modals}
+      </>
+    )
+  }
 
   if (!session) {
     return shell(

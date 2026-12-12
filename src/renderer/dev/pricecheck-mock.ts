@@ -6,6 +6,7 @@ const lines = (...l: string[]) => l.join('\n')
 const ITEMS: Record<string, PriceCheckPayload> = {
   ring: {
     league: 'Keepers',
+    game: 'poe1',
     text: lines(
       'Item Class: Rings',
       'Rarity: Rare',
@@ -43,6 +44,7 @@ const ITEMS: Record<string, PriceCheckPayload> = {
   },
   unid: {
     league: 'Keepers',
+    game: 'poe1',
     text: lines('Item Class: Belts', 'Rarity: Unique', 'Leather Belt', '--------', 'Item Level: 84', '--------', 'Unidentified'),
     ninja: {
       ok: true,
@@ -63,6 +65,7 @@ const ITEMS: Record<string, PriceCheckPayload> = {
   },
   map: {
     league: 'Keepers',
+    game: 'poe1',
     text: lines(
       'Item Class: Maps',
       'Rarity: Rare',
@@ -89,6 +92,7 @@ const ITEMS: Record<string, PriceCheckPayload> = {
   },
   divine: {
     league: 'Keepers',
+    game: 'poe1',
     text: lines('Item Class: Stackable Currency', 'Rarity: Currency', 'Divine Orb', '--------', 'Stack Size: 7/20'),
     ninja: { ok: true, name: 'Divine Orb', frameType: 5, quantity: 7, divineChaos: 150, unitChaos: 150, totalChaos: 1050, category: 'Currency', confidence: 'high' }
   }

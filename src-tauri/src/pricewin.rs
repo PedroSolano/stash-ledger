@@ -35,7 +35,8 @@ static SHOWING: AtomicU64 = AtomicU64::new(0);
 /// filtros) junto com o preço do poe.ninja calculado pela interface principal.
 pub fn request(app: &AppHandle, req: PriceRequest) {
     *ORIGIN.lock().unwrap() = (req.x, req.y, req.game);
-    let _ = app.emit_to("main", "price-check", json!({ "text": req.text }));
+    let game = crate::game::game_of(req.game).map(|g| g.as_str());
+    let _ = app.emit_to("main", "price-check", json!({ "text": req.text, "game": game }));
 }
 
 fn bounds(game: isize) -> (i32, i32, i32, i32) {

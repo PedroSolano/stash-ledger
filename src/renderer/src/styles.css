@@ -387,6 +387,29 @@ code {
 .titlebar .brand-mark span {
   font-size: 10px;
 }
+.game-switch {
+  margin-left: 4px;
+}
+.game-switch button {
+  padding: 1px 10px;
+  font-size: 13px;
+}
+.poe2-home {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 18px 16px;
+}
+.poe2-home ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  line-height: 1.7;
+}
+.poe2-home .soon {
+  color: var(--warn);
+}
+.poe2-home .ok {
+  color: var(--good);
+}
 .titlebar-hint {
   font-size: 12.5px;
   color: var(--muted);

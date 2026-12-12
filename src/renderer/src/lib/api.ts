@@ -3,6 +3,8 @@ import { listen } from '@tauri-apps/api/event'
 import { relaunch } from '@tauri-apps/plugin-process'
 import { check, type Update } from '@tauri-apps/plugin-updater'
 import type {
+  AppState,
+  Game,
   PriceCheckResult,
   ProgressEvent,
   SnapshotDetail,
@@ -11,7 +13,17 @@ import type {
   WindowVisibility
 } from '../../../shared/types'
 import { Controller } from '../../../core/controller'
-import { hideWindow, openExternal, openLog, pauseHotkeys, preparePriceCheck, quitApp, showPriceCheck, tauriPlatform } from './platform'
+import {
+  hideWindow,
+  lastSeenGame,
+  openExternal,
+  openLog,
+  pauseHotkeys,
+  preparePriceCheck,
+  quitApp,
+  showPriceCheck,
+  tauriPlatform
+} from './platform'
 
 // Monta a window.api usada pelos componentes: controller (TS) + backend Rust + updater do Tauri.
 
@@ -46,9 +58,10 @@ void listen('test-alert', () => void ready.then(() => controller.testAlert()).ca
 // A janela vai e volta da bandeja (atalho do overlay, ícone da bandeja, botão fechar).
 void listen<WindowVisibility>('main-visible', (e) => visibility.emit(e.payload))
 // Price check: o atalho copiou um item no jogo; o preço sai do cache local do poe.ninja.
-void listen<{ text: string }>('price-check', (e) => {
+void listen<{ text: string; game: Game | null }>('price-check', (e) => {
+  const game: Game = e.payload.game === 'poe2' ? 'poe2' : 'poe1'
   void ready
-    .then(() => controller.priceCheck(e.payload.text))
+    .then(() => controller.priceCheck(e.payload.text, game))
     .catch(
       (err: Error): PriceCheckResult => ({
         ok: false,
@@ -59,9 +72,22 @@ void listen<{ text: string }>('price-check', (e) => {
         message: err?.message ?? String(err)
       })
     )
-    .then((ninja) => showPriceCheck({ text: e.payload.text, ninja, league: controller.league() }))
+    .then((ninja) => showPriceCheck({ text: e.payload.text, ninja, league: controller.league(game), game }))
     .catch(() => undefined)
 })
+// O jogo aberto mudou (o backend olha as janelas do Path of Exile): o app passa para ele.
+const games = emitter<AppState>()
+async function followGame(game: Game | null): Promise<void> {
+  if (game !== 'poe1' && game !== 'poe2') return
+  await ready
+  if (controller.game() === game) return
+  games.emit(await controller.selectGame(game))
+}
+void listen<{ game: Game }>('game-detected', (e) => void followGame(e.payload.game).catch(() => undefined))
+// O aviso pode ter saído antes de esta janela estar ouvindo (jogo já aberto quando o app abriu).
+void lastSeenGame()
+  .then(followGame)
+  .catch(() => undefined)
 // Deixa o price check pronto logo depois de abrir (índice de preços em memória e a janela do
 // price check criada escondida, com os dados de mods carregados): o primeiro Alt+D já é instantâneo.
 // Espera um pouco para não disputar CPU com a abertura do app e do jogo.
@@ -156,6 +182,11 @@ const api: StashLedgerApi = {
   listLeagues: () => controller.listLeagues(),
   listTabs: (league) => controller.listTabs(league),
   selectLeague: (league) => controller.selectLeague(league),
+  selectGame: (game) => controller.selectGame(game),
+  onGame: (cb) => {
+    const off = games.on(cb)
+    return () => void off()
+  },
   selectTabs: (league, ids) => controller.selectTabs(league, ids),
   refreshPrices: (force) => controller.refreshPrices(force),
   takeSnapshot: () => controller.takeSnapshot(),

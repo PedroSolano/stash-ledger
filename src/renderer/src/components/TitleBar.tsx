@@ -1,16 +1,25 @@
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { comboLabel } from '../../../shared/hotkeys'
+import type { Game } from '../../../shared/types'
 
 interface Props {
   /** Atalho do overlay (vazio = desligado), mostrado como dica. */
   overlayKey: string
+  /** Jogo ativo; o app troca sozinho quando o outro jogo abre, e aqui dá para trocar à mão. */
+  game: Game
+  onGame(game: Game): void
 }
+
+const GAMES: { id: Game; label: string; title: string }[] = [
+  { id: 'poe1', label: 'PoE 1', title: 'Path of Exile' },
+  { id: 'poe2', label: 'PoE 2', title: 'Path of Exile 2' }
+]
 
 /**
  * Barra de título própria (a janela não tem a moldura do Windows, para parecer parte do jogo
  * quando abre por cima dele). Arrastar move a janela; duplo clique maximiza; ✕ esconde na bandeja.
  */
-export function TitleBar({ overlayKey }: Props) {
+export function TitleBar({ overlayKey, game, onGame }: Props) {
   const win = getCurrentWindow()
   return (
     <div className="titlebar" data-tauri-drag-region>
@@ -19,6 +28,18 @@ export function TitleBar({ overlayKey }: Props) {
           <span data-tauri-drag-region>E</span>
         </span>
         Exile's Companion
+      </span>
+      <span className="seg game-switch" role="group" aria-label="Game">
+        {GAMES.map((g) => (
+          <button
+            key={g.id}
+            aria-pressed={game === g.id}
+            title={`${g.title} (switches automatically when the game opens)`}
+            onClick={() => game !== g.id && onGame(g.id)}
+          >
+            {g.label}
+          </button>
+        ))}
       </span>
       {overlayKey && (
         <span className="titlebar-hint" data-tauri-drag-region>

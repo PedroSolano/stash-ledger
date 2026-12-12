@@ -135,7 +135,12 @@ export interface Settings {
   contact: string
   /** Base das requisições ao poe.ninja. Troque por um proxy com cache, se tiver um. */
   ninjaBaseUrl: string
+  /** Jogo ativo: o último detectado aberto (ou escolhido na barra de título). */
+  game: Game
+  /** Liga do Path of Exile 1 (stash, snapshots, preços e price check do PoE 1). */
   league: string | null
+  /** Liga do Path of Exile 2. */
+  league2: string | null
   selectedTabs: Record<string, string[]>
   /** Intervalo de snapshot automático em minutos (0 = desligado). */
   autoSnapshotMinutes: number
@@ -195,7 +200,11 @@ export interface PriceCheckPayload {
   text: string
   ninja: PriceCheckResult
   league: string | null
+  /** Jogo de onde o item foi copiado. */
+  game: Game
 }
+
+export type Game = 'poe1' | 'poe2'
 
 export interface WindowVisibility {
   visible: boolean
@@ -285,6 +294,10 @@ export interface StashLedgerApi {
   listLeagues(): Promise<string[]>
   listTabs(league: string): Promise<StashTabInfo[]>
   selectLeague(league: string): Promise<AppState>
+  /** Troca o jogo ativo à mão (a detecção automática troca sozinha quando o outro jogo abre). */
+  selectGame(game: Game): Promise<AppState>
+  /** O jogo ativo mudou (detectado aberto ou escolhido em outra janela). */
+  onGame(cb: (state: AppState) => void): () => void
   selectTabs(league: string, tabIds: string[]): Promise<AppState>
   refreshPrices(force: boolean): Promise<PriceStatus>
   takeSnapshot(): Promise<SnapshotDetail>

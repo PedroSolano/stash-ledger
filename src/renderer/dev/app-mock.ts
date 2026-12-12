@@ -71,7 +71,10 @@ const settings = {
       case 'auth_status':
         return { loggedIn: true, method: 'session', username: 'Exile#1234' }
       case 'ninja_leagues':
-        return ['Keepers', 'Standard']
+        return args.game === 'poe2' ? ['Conquerors of Wraeclast', 'Standard'] : ['Keepers', 'Standard']
+      // ?game=poe2 simula o PoE 2 aberto quando o app abriu.
+      case 'game_last_seen':
+        return new URLSearchParams(location.search).get('game')
       case 'store_get':
         if (args.name === 'settings') return settings
         if (String(args.name).endsWith('-latest')) return latest

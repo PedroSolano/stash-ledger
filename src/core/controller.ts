@@ -2,6 +2,7 @@ import type {
   AppState,
   AuthStatus,
   DropAlert,
+  Game,
   HotkeyConfig,
   PoeItem,
   PriceCheckResult,
@@ -46,7 +47,7 @@ export interface Platform {
   accountLeagues(): Promise<string[]>
   stashTabs(league: string): Promise<StashTabInfo[]>
   stashItems(league: string, tab: StashTabInfo): Promise<unknown[]>
-  ninjaLeagues(): Promise<string[]>
+  ninjaLeagues(game?: Game): Promise<string[]>
   ninjaStatus(league: string): Promise<NinjaStatus>
   ninjaRefresh(league: string, force: boolean): Promise<NinjaStatus>
   ninjaPrices(league: string): Promise<CompactPrices | null>
@@ -218,7 +219,9 @@ export class Controller {
 
   /* ---------- ligas e abas ---------- */
 
+  /** Ligas do jogo ativo. No PoE 2, as do poe.ninja (a stash do PoE 2 ainda não tem API). */
   async listLeagues(): Promise<string[]> {
+    if (this.settings.game === 'poe2') return this.p.ninjaLeagues('poe2')
     if (this.method() !== 'oauth') return this.p.ninjaLeagues()
     const [account, ninja] = await Promise.all([this.p.accountLeagues(), this.p.ninjaLeagues().catch(() => [] as string[])])
     // Ligas com preço no poe.ninja primeiro (a liga atual vem no topo).
@@ -242,7 +245,21 @@ export class Controller {
 
   async selectLeague(league: string): Promise<AppState> {
     if (typeof league !== 'string' || !league || league.length > 100) throw new Error('Invalid league.')
-    await this.saveSettings({ ...this.settings, league })
+    await this.saveSettings(this.settings.game === 'poe2' ? { ...this.settings, league2: league } : { ...this.settings, league })
+    return this.state()
+  }
+
+  /** Jogo ativo. Cada jogo tem a sua liga; stash e snapshots são só do PoE 1 (por enquanto). */
+  game(): Game {
+    return this.settings.game
+  }
+
+  async selectGame(game: Game): Promise<AppState> {
+    if (game !== 'poe1' && game !== 'poe2') throw new Error('Invalid game.')
+    if (game !== this.settings.game) {
+      await this.saveSettings({ ...this.settings, game })
+      this.schedule()
+    }
     return this.state()
   }
 
@@ -298,11 +315,23 @@ export class Controller {
   private checkLoading: { league: string; promise: Promise<NonNullable<Controller['checkCache']>> } | null = null
   private checkRefreshing = false
 
-  league(): string | null {
-    return this.settings.league
+  /** Liga de um jogo (a do jogo ativo, sem argumento). */
+  league(game: Game = this.settings.game): string | null {
+    return game === 'poe2' ? this.settings.league2 : this.settings.league
   }
 
-  async priceCheck(text: string): Promise<PriceCheckResult> {
+  /** `game`: de qual jogo o item foi copiado (o backend sabe pela janela em primeiro plano). */
+  async priceCheck(text: string, game: Game = 'poe1'): Promise<PriceCheckResult> {
+    if (game === 'poe2') {
+      return {
+        ok: false,
+        name: 'Path of Exile 2',
+        frameType: 0,
+        quantity: 1,
+        divineChaos: 0,
+        message: 'Price check for Path of Exile 2 is coming in the next updates.'
+      }
+    }
     const league = this.settings.league
     if (!league) {
       return { ok: false, name: 'No league selected', frameType: 0, quantity: 1, divineChaos: 0, message: "Open Exile's Companion and pick your league first." }
@@ -540,7 +569,7 @@ export class Controller {
       () => {
         const s = this.settings
         const wanted = this.active() || (s.hotkeysEnabled && !!s.priceCheckKey)
-        if (!wanted || !s.league || this.running) return
+        if (!wanted || !s.league || this.running || s.game === 'poe2') return
         void this.refreshCheckPrices(s.league)
       },
       Math.max(15, this.settings.priceRefreshMinutes) * 60_000
@@ -552,7 +581,8 @@ export class Controller {
     if (minutes) {
       this.snapshotTimer = setInterval(
         () => {
-          if (!this.active()) return
+          // Jogando PoE 2, a stash do PoE 1 não muda: nada de requisições à GGG nem sirene.
+          if (!this.active() || this.settings.game === 'poe2') return
           this.takeSnapshot().catch((err: Error) => this.events.progress({ kind: 'error', message: err.message }))
         },
         Math.max(5, minutes) * 60_000

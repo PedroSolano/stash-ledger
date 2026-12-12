@@ -304,9 +304,11 @@ pub fn prices(dir: &Path, league: &str) -> Option<Value> {
     Some(Value::Object(cache.cats.into_iter().map(|(k, e)| (k, e.d)).collect()))
 }
 
-pub async fn leagues(http: &reqwest::Client, base: &str, ua: &str) -> Result<Vec<String>, String> {
+/// Ligas com preço no poe.ninja; `game` é "poe1" ou "poe2" (a primeira é a liga atual).
+pub async fn leagues(http: &reqwest::Client, base: &str, ua: &str, game: &str) -> Result<Vec<String>, String> {
+    let game = if game == "poe2" { "poe2" } else { "poe1" };
     let res = http
-        .get(format!("{}/poe1/api/economy/leagues", base.trim_end_matches('/')))
+        .get(format!("{}/{game}/api/economy/leagues", base.trim_end_matches('/')))
         .header(USER_AGENT, ua)
         .header(ACCEPT, "application/json")
         .send()

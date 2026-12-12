@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
 import type { Platform } from '../../../core/controller'
-import type { PriceCheckPayload } from '../../../shared/types'
+import type { Game, PriceCheckPayload } from '../../../shared/types'
 
 // Implementação da Platform sobre os comandos do backend Rust (src-tauri/src/lib.rs).
 // Erros do Rust chegam como string; viram Error para a interface mostrar a mensagem.
@@ -26,7 +26,7 @@ export const tauriPlatform: Platform = {
   accountLeagues: () => call('account_leagues'),
   stashTabs: (league) => call('stash_tabs', { league }),
   stashItems: (league, tab) => call('stash_items', { league, tab }),
-  ninjaLeagues: () => call('ninja_leagues'),
+  ninjaLeagues: (game) => call('ninja_leagues', { game: game ?? 'poe1' }),
   ninjaStatus: (league) => call('ninja_status', { league }),
   ninjaRefresh: (league, force) => call('ninja_refresh', { league, force }),
   ninjaPrices: (league) => call('ninja_prices', { league }),
@@ -40,6 +40,8 @@ export const hideWindow = (): Promise<void> => call('main_hide')
 export const quitApp = (): Promise<void> => call('app_quit')
 export const showPriceCheck = (result: PriceCheckPayload): Promise<void> => call('pricecheck_show', { result })
 export const preparePriceCheck = (): Promise<void> => call('pricecheck_prepare')
+/** Último Path of Exile visto aberto desde que o app abriu (null: nenhum ainda). */
+export const lastSeenGame = (): Promise<Game | null> => call('game_last_seen')
 
 export const openExternal = (url: string): Promise<void> => call('open_external', { url })
 export const openLog = (): Promise<void> => call('open_log')

@@ -74,3 +74,48 @@ describe('price check sem esperar a rede', () => {
     expect(f.refresh).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('PoE 1 e PoE 2', () => {
+  function setup() {
+    const f = fakePlatform({ hasCache: true })
+    const ninjaLeagues = vi.fn(async (game?: string) => (game === 'poe2' ? ['Conquerors of Wraeclast', 'Standard'] : ['Covens', 'Standard']))
+    const p = { ...f.p, ninjaLeagues } as unknown as Platform
+    const c = new Controller(p, { progress: () => undefined, snapshot: () => undefined })
+    return { c, f, ninjaLeagues }
+  }
+
+  it('cada jogo tem a sua liga e a sua lista de ligas', async () => {
+    const { c, ninjaLeagues } = setup()
+    await c.init()
+    expect(c.game()).toBe('poe1')
+    const s = await c.selectGame('poe2')
+    expect(s.settings.game).toBe('poe2')
+    expect(await c.listLeagues()).toEqual(['Conquerors of Wraeclast', 'Standard'])
+    expect(ninjaLeagues).toHaveBeenLastCalledWith('poe2')
+    await c.selectLeague('Standard')
+    expect(c.league()).toBe('Standard')
+    // A liga do PoE 1 não mudou.
+    expect(c.league('poe1')).toBe('Covens')
+    await c.selectGame('poe1')
+    expect(c.league()).toBe('Covens')
+    expect(c.league('poe2')).toBe('Standard')
+  })
+
+  it('item copiado no PoE 2 nunca recebe preço do PoE 1', async () => {
+    const { c } = setup()
+    await c.init()
+    const r = await c.priceCheck(DIVINE_TEXT, 'poe2')
+    expect(r.ok).toBe(false)
+    expect(r.unitChaos).toBeUndefined()
+    expect(r.message).toMatch(/Path of Exile 2/)
+    // Mesmo com o PoE 2 ativo, um item do PoE 1 continua com preço.
+    await c.selectGame('poe2')
+    expect((await c.priceCheck(DIVINE_TEXT, 'poe1')).unitChaos).toBe(200)
+  })
+
+  it('rejeita jogo inválido', async () => {
+    const { c } = setup()
+    await c.init()
+    await expect(c.selectGame('poe3' as never)).rejects.toThrow()
+  })
+})

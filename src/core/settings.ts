@@ -10,7 +10,9 @@ export function defaultSettings(env: Record<string, string | undefined> = {}): S
     redirectUri: env.VITE_POE_REDIRECT_URI || 'http://127.0.0.1:8080/callback',
     contact: env.VITE_POE_CONTACT ?? '',
     ninjaBaseUrl: 'https://poe.ninja',
+    game: 'poe1',
     league: null,
+    league2: null,
     selectedTabs: {},
     autoSnapshotMinutes: 0,
     includeLowConfidence: false,
@@ -46,7 +48,10 @@ export function sanitizeSettings(patch: Partial<Settings>, current: Settings): S
       /* mantém o valor atual */
     }
   }
-  if (patch.league !== undefined) next.league = typeof patch.league === 'string' && patch.league ? patch.league.slice(0, 100) : null
+  const leagueOf = (v: unknown): string | null => (typeof v === 'string' && v ? v.slice(0, 100) : null)
+  if (patch.league !== undefined) next.league = leagueOf(patch.league)
+  if (patch.league2 !== undefined) next.league2 = leagueOf(patch.league2)
+  if (patch.game !== undefined) next.game = patch.game === 'poe2' ? 'poe2' : 'poe1'
   if (patch.selectedTabs !== undefined && patch.selectedTabs && typeof patch.selectedTabs === 'object') {
     const clean: Record<string, string[]> = {}
     for (const [k, v] of Object.entries(patch.selectedTabs)) {

@@ -13,6 +13,7 @@ A companion for Path of Exile (formerly **Stash Ledger**): see what your stash i
 - **Automatic snapshots** every 5 to 60 minutes.
 - **Drop alerts**: a siren pops up over the game, with sound, when a valuable item lands in your stash (1 divine or more by default).
 - **In-game overlay**: Shift + Space opens the app on top of the game; Alt + D price checks the item under the cursor; hotkeys for chat commands (hideout, Kingsmarch, character select…).
+- **Path of Exile 2 (in progress)**: the app notices which game is open and switches to it, with a separate league for each game. Overlay and chat hotkeys already work in PoE 2; prices and price check for PoE 2 are coming. Stash value, drop alerts and history are PoE 1 only for now, because GGG's stash API doesn't cover PoE 2 yet.
 - **Fits your screen**: the layout adapts to your window size, with a three-column view for ultrawide monitors.
 - **Light**: a few MB to download and install, low memory use, and a price cache of a couple hundred KB.
 - **Updates itself**: new versions download and install automatically, and every update is cryptographically signed.
