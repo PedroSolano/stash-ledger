@@ -50,7 +50,11 @@ export const CATEGORY_TO_TRADE_ID = new Map([
   [ItemCategory.Charm, 'azmeri.charm'],
   [ItemCategory.Idol, 'idol'],
   [ItemCategory.Graft, 'graft'],
-  [ItemCategory.Chart, 'chart']
+  [ItemCategory.Chart, 'chart'],
+  [ItemCategory.HeadViscera, 'viscera.head'],
+  [ItemCategory.TorsoViscera, 'viscera.body'],
+  [ItemCategory.LowerLimbViscera, 'viscera.leg'],
+  [ItemCategory.UpperLimbViscera, 'viscera.arm']
 ])
 
 const TOTAL_MODS_TEXT = {
@@ -127,6 +131,7 @@ interface TradeRequest {
           quality?: FilterRange
           gem_level?: FilterRange
           corrupted?: FilterBoolean
+          twice_corrupted?: FilterBoolean
           fractured_item?: FilterBoolean
           gem_imbued?: FilterBoolean
           mirrored?: FilterBoolean
@@ -136,6 +141,7 @@ interface TradeRequest {
           memory_level?: FilterRange
           foulborn_item?: FilterBoolean
           vestigial?: FilterBoolean
+          stored_experience?: FilterRange
         }
       }
       armour_filters?: {
@@ -161,6 +167,7 @@ interface TradeRequest {
         filters: {
           map_tier?: FilterRange
           map_iiq?: FilterRange
+          map_bonus?: FilterRange
           map_iir?: FilterRange
           map_packsize?: FilterRange
           map_blighted?: FilterBoolean
@@ -223,6 +230,7 @@ interface FetchResult {
       values: [[string, number]]
       type:
       78 | // Corpse Level (Filled Coffin)
+      31 | // Stored Experience (Facetor's Lens)
       30 | // Spawns a Level %0 Monster when Harvested
       6 | // Quality
       5 // Level
@@ -248,6 +256,7 @@ export interface PricingResult {
   corrupted?: boolean
   quality?: string
   level?: string
+  storedExperience?: string
   relativeDate: string
   priceAmount: number
   priceCurrency: string
@@ -330,6 +339,9 @@ export function createTradeRequest (filters: ItemFilters, stats: FilterOrGroup[]
   if (filters.corrupted?.value === false || filters.corrupted?.exact) {
     propSet(query.filters, 'misc_filters.filters.corrupted.option', String(filters.corrupted.value))
   }
+  if (filters.corrupted?.value === true && filters.corrupted.twice === false) {
+    propSet(query.filters, 'misc_filters.filters.twice_corrupted.option', String(filters.corrupted.twice))
+  }
   if (filters.fractured?.value === false) {
     propSet(query.filters, 'misc_filters.filters.fractured_item.option', String(false))
   }
@@ -347,6 +359,9 @@ export function createTradeRequest (filters: ItemFilters, stats: FilterOrGroup[]
   }
   if (filters.mirrored?.disabled) {
     propSet(query.filters, 'misc_filters.filters.mirrored.option', String(false))
+  }
+  if (filters.notCatalysed && !filters.notCatalysed.disabled) {
+    propSet(query.filters, 'misc_filters.filters.quality.max', 0)
   }
 
   if (filters.gemLevel && !filters.gemLevel.disabled) {
@@ -498,6 +513,10 @@ export function createTradeRequest (filters: ItemFilters, stats: FilterOrGroup[]
         propSet(query.filters, 'map_filters.filters.map_iiq.min', typeof input.min === 'number' ? input.min : undefined)
         propSet(query.filters, 'map_filters.filters.map_iiq.max', typeof input.max === 'number' ? input.max : undefined)
         break
+      case 'item.map_atlas_drops':
+        propSet(query.filters, 'map_filters.filters.map_bonus.min', typeof input.min === 'number' ? input.min : undefined)
+        propSet(query.filters, 'map_filters.filters.map_bonus.max', typeof input.max === 'number' ? input.max : undefined)
+        break
       case 'item.map_item_rarity':
         propSet(query.filters, 'map_filters.filters.map_iir.min', typeof input.min === 'number' ? input.min : undefined)
         propSet(query.filters, 'map_filters.filters.map_iir.max', typeof input.max === 'number' ? input.max : undefined)
@@ -556,6 +575,10 @@ export function createTradeRequest (filters: ItemFilters, stats: FilterOrGroup[]
       case 'item.chart_sulphur':
         propSet(query.filters, 'map_filters.filters.chart_sulphur.min', typeof input.min === 'number' ? input.min : undefined)
         propSet(query.filters, 'map_filters.filters.chart_sulphur.max', typeof input.max === 'number' ? input.max : undefined)
+        break
+      case 'item.stored_experience':
+        propSet(query.filters, 'misc_filters.filters.stored_experience.min', typeof input.min === 'number' ? input.min * 1_000_000 : undefined)
+        propSet(query.filters, 'misc_filters.filters.stored_experience.max', typeof input.max === 'number' ? input.max * 1_000_000 : undefined)
         break
     }
   }
@@ -774,7 +797,8 @@ export async function requestResults (
   }
   const data = _data.result.filter((res): res is FetchResult => res != null)
 
-  return data.map<PricingResult>(result => {
+  return data.map(result => {
+    const storedExperience = result.item.properties?.find(prop => prop.type === 31)?.values[0][0]
     return {
       id: result.id,
       itemLevel: result.item.properties?.find(prop => prop.type === 78)?.values[0][0] ?? String(result.item.ilvl),
@@ -782,6 +806,7 @@ export async function requestResults (
       corrupted: result.item.corrupted,
       quality: result.item.properties?.find(prop => prop.type === 6)?.values[0][0],
       level: result.item.properties?.find(prop => prop.type === 5)?.values[0][0],
+      storedExperience: storedExperience && Math.floor(Number(storedExperience.replaceAll(/\D/g, '')) / 1_000_000).toString(),
       relativeDate: relativeDate(result.listing.indexed),
       priceAmount: result.listing.price?.amount ?? 0,
       priceCurrency: result.listing.price?.currency ?? 'no price',
@@ -795,7 +820,7 @@ export async function requestResults (
         : result.listing.account.online
           ? (result.listing.account.online.status === 'afk' ? 'afk' : 'online')
           : 'offline'
-    }
+    } satisfies PricingResult
   })
 }
 

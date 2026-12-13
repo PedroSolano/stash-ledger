@@ -222,6 +222,14 @@ body {
   color: var(--poe-label);
   border: 1px solid #2f261b;
 }
+/* Texto explicativo do mod (reminder text), como no Awakened. */
+.stat-reminder {
+  display: block;
+  font-size: 11px;
+  font-style: italic;
+  color: var(--poe-label);
+  white-space: pre-line;
+}
 .stat-tag.t-pseudo {
   color: var(--poe-gold);
 }

@@ -149,6 +149,7 @@ function StatRow({ s, onChange, nested, options = [] }: { s: StatFilter; onChang
         <span className="stat-text">
           {statText(s)}
           {tag && <span className={`stat-tag t-${s.tag}`}>{tag}</span>}
+          {s.reminderText && <span className="stat-reminder">{s.reminderText}</span>}
         </span>
       </label>
       {options.length > 1 && (
@@ -263,6 +264,14 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
   numeric('socketNumber', (v) => `${v} sockets`)
   numeric('whiteSockets', (v) => `${v} white`)
   numeric('quality', (v) => `Q ${v}%+`)
+  // Joia sem qualidade: o Awakened oferece buscar só as não catalisadas.
+  if (f.notCatalysed) {
+    chips.push(
+      <Chip key="catalysed" on={!f.notCatalysed.disabled} onClick={toggle(f.notCatalysed)}>
+        Not catalysed
+      </Chip>
+    )
+  }
   numeric('gemLevel', (v) => `Level ${v}+`)
   numeric('mapTier', (v) => `T${v}`)
   // Com pontos de ascendência, uma área de nível menor vale mais: o filtro é o máximo.
@@ -296,7 +305,7 @@ function ItemChips({ f, item, onChange }: { f: ItemFilters; item: ParsedItem; on
         }}
         title={f.corrupted.exact ? 'Only items with the same corruption state' : 'Corrupted or not'}
       >
-        {f.corrupted.value ? 'Corrupted' : 'Not corrupted'}
+        {!f.corrupted.value ? 'Not corrupted' : f.corrupted.twice ? 'Twice corrupted' : 'Corrupted'}
       </Chip>
     )
   }
@@ -368,6 +377,7 @@ function Listings({ s, onMore }: { s: Extract<SearchState, { status: 'trade' }>;
                 {l.level ? `lvl ${l.level}` : l.itemLevel && l.itemLevel !== 'undefined' ? `ilvl ${l.itemLevel}` : ''}
                 {l.quality ? ` · ${l.quality}` : ''}
                 {l.gemSockets ? ` · ${l.gemSockets} sockets` : ''}
+                {l.storedExperience ? ` · ${l.storedExperience}M exp` : ''}
                 {l.corrupted ? ' · corr.' : ''}
               </td>
               <td className="la">{l.relativeDate}</td>

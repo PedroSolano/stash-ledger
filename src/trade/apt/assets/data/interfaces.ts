@@ -19,6 +19,7 @@ export interface Stat {
   matchers: StatMatcher[]
   better: StatBetter
   modFamily?: string[]
+  reminderText?: string
   fromAreaMods?: 'yes' | 'ubermap_exclusive' | 'heist_exclusive'
   anointments?: Array<{ roll: number, oils: string }>
   mercenary?: { icon?: string, supports?: string[], tier?: number, canonical?: string, syntheticFamily?: true }
@@ -122,6 +123,12 @@ export interface MercenaryBuild {
   }>
 }
 
+export interface Patrons {
+  exportedAt: number
+  activeTotal: number
+  sources: Array<{ from: string, months: number, style: number }>
+}
+
 export interface TranslationDict {
   RARITY_NORMAL: string
   RARITY_MAGIC: string
@@ -133,10 +140,11 @@ export interface TranslationDict {
   RARITY_QUEST: string
   MAP_TIER: RegExp
   MAP_ITEM_QUANTITY: string
+  MAP_ATLAS_DROPS: string
   MAP_ITEM_RARITY: string
   MAP_MONSTER_PACK_SIZE: string
   MAP_MORE_MAPS: string
-  MAP_MORE_SCARABS: string
+  MAP_MORE_THREADS: string
   MAP_MORE_CURRENCY: string
   MAP_MORE_DIVINATION_CARDS: string
   MAP_COMPLETION_REWARD: RegExp
@@ -160,6 +168,7 @@ export interface TranslationDict {
   TAG_WARD: string
   BLOCK_CHANCE: string
   CORRUPTED: string
+  TWICE_CORRUPTED: string
   UNIDENTIFIED: string
   ITEM_SUPERIOR: RegExp
   MAP_BLIGHTED: RegExp
@@ -178,6 +187,11 @@ export interface TranslationDict {
   METAMORPH_HELP: string
   BEAST_HELP: string
   VOIDSTONE_HELP: string
+  VISCERA_HELP: string
+  VISCERA_UPPER_LIMB: string
+  VISCERA_LOWER_LIMB: string
+  VISCERA_HEAD: string
+  VISCERA_TORSO: string
   METAMORPH_BRAIN: RegExp
   METAMORPH_EYE: RegExp
   METAMORPH_LUNG: RegExp
@@ -188,6 +202,7 @@ export interface TranslationDict {
   QUALITY_DIVERGENT: RegExp
   QUALITY_PHANTASMAL: RegExp
   AREA_LEVEL: string
+  STORED_EXPERIENCE: string
   HEIST_WINGS_REVEALED: string
   HEIST_BLUEPRINT_TARGET: string
   HEIST_BLUEPRINT_ENCHANTS: string
@@ -216,6 +231,8 @@ export interface TranslationDict {
   IMPLICIT_MODIFIER: string
   FRACTURED_PREFIX: string
   FRACTURED_SUFFIX: string
+  RARE_ONLY_PREFIX: string
+  RARE_ONLY_SUFFIX: string
   UNSCALABLE_VALUE: string
   CORRUPTED_IMPLICIT: string
   MODIFIER_INCREASED: RegExp

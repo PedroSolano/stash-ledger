@@ -31,6 +31,7 @@ export interface ItemFilters {
   whiteSockets?: FilterNumeric
   corrupted?: {
     value: boolean
+    twice: boolean
     exact?: boolean
   }
   fractured?: {
@@ -46,6 +47,9 @@ export interface ItemFilters {
   split?: {
     disabled: boolean
     hidden: boolean
+  }
+  notCatalysed?: {
+    disabled: boolean
   }
   foil?: {
     disabled: boolean
@@ -119,6 +123,7 @@ export interface StatFilter {
   tag: FilterTag
   oils?: string[]
   mercenary?: { icon?: string, tier?: number, maxTier?: boolean }
+  reminderText?: string
   sources: StatCalculated['sources']
   not?: true
   roll?: {
@@ -157,6 +162,7 @@ const _INTERNAL_TRADE_IDS = [
   'item.has_empty_modifier',
   'item.mercenary_6link',
   'item.map_item_quantity',
+  'item.map_atlas_drops',
   'item.map_item_rarity',
   'item.map_pack_size',
   'item.heist_job_lockpicking',
@@ -171,7 +177,8 @@ const _INTERNAL_TRADE_IDS = [
   'item.heist_target_priceless',
   'item.heist_wings_revealed',
   'item.heist_wings_total',
-  'item.chart_sulphur'
+  'item.chart_sulphur',
+  'item.stored_experience'
 ] as const
 
 export type InternalTradeId = typeof _INTERNAL_TRADE_IDS[number]

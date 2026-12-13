@@ -153,4 +153,56 @@ describe('busca na trade (código do Awakened)', () => {
     const { item, presets, active } = prep(t('Item Class: Stackable Currency', 'Rarity: Currency', 'Divine Orb', '--------', 'Stack Size: 3/20'))
     expect(searchKind(item, presets.find((p) => p.id === active)!)).toBe('bulk')
   })
+
+  it('anel corrompido duas vezes e sem qualidade: filtros "twice corrupted" e "not catalysed"', async () => {
+    const { presets, active } = prep(RING + '\n--------\nTwice Corrupted')
+    const preset = presets.find((p) => p.id === active)!
+    expect(preset.filters.corrupted).toMatchObject({ value: true, twice: true })
+    expect(preset.filters.notCatalysed).toEqual({ disabled: false })
+    let body: { query: { filters: { misc_filters?: { filters: Record<string, unknown> } } } } | undefined
+    setTradeTransport({
+      search: async (_league, b) => {
+        body = b as typeof body
+        return { id: 'Q', result: [], total: 0 }
+      },
+      fetch: async () => ({ result: [] }),
+      exchange: async () => ({})
+    })
+    await searchTrade(preset.filters, preset.stats)
+    expect(body?.query.filters.misc_filters?.filters.quality).toEqual({ max: 0 })
+    // Só corrompido uma vez: exclui os corrompidos duas vezes, como o Awakened.
+    const once = prep(RING + '\n--------\nCorrupted')
+    const p1 = once.presets.find((p) => p.id === once.active)!
+    expect(p1.filters.corrupted).toMatchObject({ value: true, twice: false })
+  })
+
+  it('víscera: busca pela parte do corpo', async () => {
+    const { item, presets, active } = prep(
+      t('Item Class: Viscera', 'Rarity: Viscera', 'Greater Elemental Essence', '--------', 'Torso', '--------', '{ Prefix Modifier "Frosted" }', '+3(2-3)% to maximum Cold Resistance', '--------', 'Take this to the Wickerman in a town or hideout to attach it.')
+    )
+    expect(item.info.refName).toBe('Viscera')
+    expect(item.category).toBe('Torso Viscera')
+    expect(item.newMods).toHaveLength(1)
+    const preset = presets.find((p) => p.id === active)!
+    let body: { query: { filters: { type_filters?: { filters: { category?: { option: string } } } } } } | undefined
+    setTradeTransport({
+      search: async (_league, b) => {
+        body = b as typeof body
+        return { id: 'Q', result: [], total: 0 }
+      },
+      fetch: async () => ({ result: [] }),
+      exchange: async () => ({})
+    })
+    await searchTrade(preset.filters, preset.stats)
+    expect(body?.query.filters.type_filters?.filters.category?.option).toBe('viscera.body')
+  })
+
+  it("Facetor's Lens: experiência guardada vira filtro em milhões", () => {
+    const { presets, active } = prep(
+      t('Item Class: Stackable Currency', 'Rarity: Currency', "Facetor's Lens", '--------', 'Stored Experience: 1,234,567,890', '--------', 'Corrupted')
+    )
+    const preset = presets.find((p) => p.id === active)!
+    const xp = preset.stats.filter(isStatFilter).find((s) => s.tradeId.includes('item.stored_experience'))
+    expect(xp?.roll?.value).toBe(1234)
+  })
 })
